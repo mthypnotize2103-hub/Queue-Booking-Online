@@ -1,0 +1,2367 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ระบบจองคิวการรับบริการออนไลน์</title>
+  <!-- Google Fonts: Prompt -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <!-- SweetAlert2 -->
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Prompt', 'sans-serif'] },
+          colors: {
+            brand: {
+              50: '#f0f9ff',
+              100: '#e0f2fe',
+              500: '#0ea5e9',
+              600: '#0284c7',
+              700: '#0369a1'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #f8fafc;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .glass-card {
+      background: rgba(255, 255, 255, 0.97);
+      backdrop-filter: blur(10px);
+      border: 1px solid #e2e8f0;
+    }
+    /* ปฏิทิน: ปรับความสูงให้เหมาะกับมือถือและจอใหญ่ */
+    .calendar-cell {
+      min-height: 68px;
+      transition: all 0.15s ease;
+    }
+    @media (min-width: 640px) {
+      .calendar-cell { min-height: 96px; }
+    }
+    .calendar-cell:active {
+      background-color: #e0f2fe;
+      transform: scale(0.98);
+    }
+    /* ป้องกัน iOS/Android ซูมหน้าจออัตโนมัติเมื่อแตะช่องกรอกข้อมูล */
+    @media (max-width: 767px) {
+      input, select, textarea {
+        font-size: 16px !important;
+      }
+      .swal2-popup {
+        width: 94% !important;
+        padding: 1.15rem !important;
+        border-radius: 1.25rem !important;
+      }
+    }
+    /* รองรับแถบเมนูด้านล่างบนมือถือที่มี Home Indicator */
+    .pb-safe {
+      padding-bottom: calc(0.45rem + env(safe-area-inset-bottom));
+    }
+  </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+  <!-- =========================================================
+       CONFIG: นำ URL ของ Google Apps Script Web App มาวางตรงนี้
+       (หากยังไม่ใส่ ระบบจะทำงานในโหมดทดลองใช้งาน/พรีวิวให้อัตโนมัติ)
+  ========================================================= -->
+  <script>
+    const GAS_API_URL = "https://script.google.com/macros/s/AKfycby9fwOqNqbgzm93gDTchxk1WhWWEa8fZXiXis8wnYY_YIyClTuDRUcOgMTbdfH5gyZV/exec";
+  </script>
+
+  <!-- ==================== NAVBAR ==================== -->
+  <header id="navbar" class="hidden bg-white/95 backdrop-blur border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+          <i class="fa-solid fa-calendar-check text-base sm:text-lg"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 id="navOrgName" class="font-bold text-slate-800 text-sm sm:text-lg leading-tight truncate">ระบบจองคิวการรับบริการ</h1>
+          <p id="navTodayThai" class="text-[11px] sm:text-xs text-slate-500 truncate"></p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-3 shrink-0">
+        <div class="flex flex-col text-right max-w-[120px] sm:max-w-none">
+          <span id="navUserName" class="text-xs sm:text-sm font-semibold text-slate-700 truncate"></span>
+          <span id="navUserRole" class="text-[10px] sm:text-xs px-1.5 sm:px-2 py-0.5 rounded-full inline-block w-fit ml-auto"></span>
+        </div>
+        <button onclick="refreshAllData()" title="รีเฟรชข้อมูล" class="w-9 h-9 flex items-center justify-center text-slate-600 active:bg-brand-50 hover:text-brand-600 rounded-xl border border-slate-200 transition">
+          <i class="fa-solid fa-rotate text-sm"></i>
+        </button>
+        <button onclick="logout()" title="ออกจากระบบ" class="h-9 px-2.5 sm:px-3 text-xs sm:text-sm font-medium text-rose-600 bg-rose-50 active:bg-rose-100 rounded-xl transition flex items-center gap-1">
+          <i class="fa-solid fa-right-from-bracket"></i>
+          <span class="hidden sm:inline">ออกจากระบบ</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Desktop Navigation Tabs -->
+    <div class="hidden md:block bg-slate-50 border-t border-slate-200">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex gap-1 overflow-x-auto py-1.5" id="navTabs"></div>
+    </div>
+  </header>
+
+  <!-- Mobile Bottom Navigation Bar -->
+  <nav id="mobileBottomNav" class="hidden md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] pb-safe">
+    <div id="mobileNavTabs" class="flex items-stretch justify-around px-1 pt-1"></div>
+  </nav>
+
+  <!-- ==================== AUTH VIEW ==================== -->
+  <main id="authSection" class="flex-1 flex items-center justify-center p-3.5 sm:p-6 bg-gradient-to-br from-sky-50 via-white to-indigo-50">
+    <div class="w-full max-w-md glass-card rounded-3xl shadow-xl p-5 sm:p-8">
+      <div class="text-center mb-5">
+        <div class="w-14 h-14 rounded-2xl bg-brand-600 text-white flex items-center justify-center mx-auto mb-3 shadow-md">
+          <i class="fa-solid fa-calendar-check text-2xl"></i>
+        </div>
+        <h2 class="text-xl sm:text-2xl font-bold text-slate-800">ระบบจองคิวรับบริการ</h2>
+        <p class="text-xs sm:text-sm text-slate-500 mt-1">จองคิวล่วงหน้า ตรวจสอบปฏิทิน พ.ศ. และติดตามสถานะ</p>
+        <div id="demoModeBadge" class="hidden mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium">
+          <i class="fa-solid fa-flask"></i> โหมดพรีวิว (จำลองฐานข้อมูลในเบราว์เซอร์)
+        </div>
+      </div>
+
+      <!-- Auth Mode Switcher (3 Tabs) -->
+      <div class="grid grid-cols-3 bg-slate-100 p-1 rounded-2xl mb-5 gap-1">
+        <button id="tabUserLoginBtn" onclick="switchAuthMode('user-login')" class="py-2 px-1 text-xs sm:text-sm font-semibold rounded-xl bg-white text-brand-600 shadow-sm transition">
+          ผู้รับบริการ
+        </button>
+        <button id="tabRegisterBtn" onclick="switchAuthMode('register')" class="py-2 px-1 text-xs sm:text-sm font-semibold rounded-xl text-slate-600 hover:text-slate-800 transition">
+          สมัครสมาชิก
+        </button>
+        <button id="tabAdminLoginBtn" onclick="switchAuthMode('admin-login')" class="py-2 px-1 text-xs sm:text-sm font-semibold rounded-xl text-slate-600 hover:text-slate-800 transition">
+          ผู้ดูแลระบบ
+        </button>
+      </div>
+
+      <!-- 1. User Phone Login Form -->
+      <form id="userLoginForm" onsubmit="handleUserPhoneLogin(event)" class="space-y-4">
+        <div>
+          <label class="block text-sm font-semibold text-slate-700 mb-1.5">เบอร์โทรศัพท์ที่ลงทะเบียนไว้ *</label>
+          <div class="relative">
+            <span class="absolute inset-y-0 left-3.5 flex items-center text-slate-400">
+              <i class="fa-solid fa-phone"></i>
+            </span>
+            <input
+              type="tel"
+              id="loginUserPhone"
+              inputmode="numeric"
+              maxlength="10"
+              required
+              placeholder="กรอกเบอร์โทรศัพท์ 10 หลัก"
+              oninput="this.value = this.value.replace(/\D/g, '').slice(0, 10)"
+              class="w-full pl-10 pr-4 py-3 rounded-2xl border border-slate-300 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none text-base font-mono tracking-wider"
+            />
+          </div>
+        </div>
+
+        <button type="submit" class="w-full py-3 bg-brand-600 hover:bg-brand-700 active:scale-[0.99] text-white font-bold rounded-2xl shadow-md transition">
+          เข้าสู่ระบบผู้รับบริการ
+        </button>
+
+        <div class="bg-sky-50 border border-sky-200 rounded-2xl p-3 text-xs text-slate-600 flex items-center justify-between gap-2">
+          <div>
+            <span class="font-semibold text-sky-800">ทดสอบผู้รับบริการ:</span>
+            <span class="font-mono font-bold text-slate-800">0812345678</span>
+          </div>
+          <button type="button" onclick="quickFillUserDemo()" class="px-2.5 py-1 bg-white border border-sky-300 text-sky-700 font-semibold rounded-lg active:bg-sky-100 shrink-0">
+            กรอกอัตโนมัติ
+          </button>
+        </div>
+      </form>
+
+      <!-- 2. Customer Auto-Approve Register Form -->
+      <form id="registerForm" onsubmit="handleRegisterSubmit(event)" class="space-y-4 hidden">
+        <div>
+          <label class="block text-sm font-semibold text-slate-700 mb-1">ชื่อ-นามสกุล *</label>
+          <input type="text" id="regFullName" required placeholder="เช่น นายสมชาย ใจดี" class="w-full px-4 py-2.5 rounded-2xl border border-slate-300 focus:ring-2 focus:ring-emerald-500 outline-none" />
+        </div>
+        <div>
+          <label class="block text-sm font-semibold text-slate-700 mb-1">เบอร์โทรศัพท์ติดต่อ *</label>
+          <input
+            type="tel"
+            id="regPhone"
+            inputmode="numeric"
+            maxlength="10"
+            required
+            placeholder="เช่น 0891234567"
+            oninput="this.value = this.value.replace(/\D/g, '').slice(0, 10)"
+            class="w-full px-4 py-2.5 rounded-2xl border border-slate-300 focus:ring-2 focus:ring-emerald-500 outline-none font-mono tracking-wider"
+          />
+        </div>
+        <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 text-xs text-emerald-800">
+          <i class="fa-solid fa-bolt mr-1"></i> ระบบอนุมัติสมาชิกอัตโนมัติทันที และใช้เบอร์โทรศัพท์ในการเข้าสู่ระบบครั้งถัดไป
+        </div>
+        <button type="submit" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold rounded-2xl shadow-md transition">
+          ลงทะเบียนและเข้าใช้งานทันที
+        </button>
+      </form>
+
+      <!-- 3. Admin Login Form -->
+      <form id="adminLoginForm" onsubmit="handleAdminLoginSubmit(event)" class="space-y-4 hidden">
+        <div>
+          <label class="block text-sm font-semibold text-slate-700 mb-1">ชื่อผู้ดูแลระบบ (Username)</label>
+          <input type="text" id="loginAdminUser" required placeholder="admin" class="w-full px-4 py-2.5 rounded-2xl border border-slate-300 focus:ring-2 focus:ring-purple-500 outline-none" />
+        </div>
+        <div>
+          <label class="block text-sm font-semibold text-slate-700 mb-1">รหัสผ่าน (Password)</label>
+          <input type="password" id="loginAdminPass" required placeholder="••••" class="w-full px-4 py-2.5 rounded-2xl border border-slate-300 focus:ring-2 focus:ring-purple-500 outline-none" />
+        </div>
+        <button type="submit" class="w-full py-3 bg-purple-600 hover:bg-purple-700 active:scale-[0.99] text-white font-bold rounded-2xl shadow-md transition">
+          เข้าสู่ระบบผู้ดูแลระบบ
+        </button>
+        <div class="bg-purple-50 border border-purple-200 rounded-2xl p-3 text-xs text-slate-600 flex items-center justify-between gap-2">
+          <div>
+            <span class="font-semibold text-purple-800">Admin ทดสอบ:</span>
+            <code class="bg-white px-1.5 py-0.5 rounded border">admin</code> / <code class="bg-white px-1.5 py-0.5 rounded border">1234</code>
+          </div>
+          <button type="button" onclick="quickFillAdminDemo()" class="px-2.5 py-1 bg-white border border-purple-300 text-purple-700 font-semibold rounded-lg active:bg-purple-100 shrink-0">
+            กรอกอัตโนมัติ
+          </button>
+        </div>
+      </form>
+    </div>
+  </main>
+
+  <!-- ==================== MAIN APP CONTAINER ==================== -->
+  <main id="appSection" class="hidden flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 md:pb-8 space-y-4 sm:space-y-6">
+
+    <!-- 1. ADMIN DASHBOARD VIEW -->
+    <section id="view-dashboard" class="hidden space-y-4 sm:space-y-6">
+      <!-- KPI Cards -->
+      <div class="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+        <div class="glass-card rounded-2xl p-3.5 sm:p-4 shadow-sm border-l-4 border-l-slate-600">
+          <div class="text-xs text-slate-500 font-medium">รายการจองทั้งหมด</div>
+          <div id="kpiTotal" class="text-2xl font-bold text-slate-800 mt-1">0</div>
+        </div>
+        <div class="glass-card rounded-2xl p-3.5 sm:p-4 shadow-sm border-l-4 border-l-amber-500">
+          <div class="text-xs text-slate-500 font-medium">รออนุมัติ</div>
+          <div id="kpiPending" class="text-2xl font-bold text-amber-600 mt-1">0</div>
+        </div>
+        <div class="glass-card rounded-2xl p-3.5 sm:p-4 shadow-sm border-l-4 border-l-sky-500">
+          <div class="text-xs text-slate-500 font-medium">ยืนยันแล้ว / กำลังบริการ</div>
+          <div id="kpiConfirmed" class="text-2xl font-bold text-sky-600 mt-1">0</div>
+        </div>
+        <div class="glass-card rounded-2xl p-3.5 sm:p-4 shadow-sm border-l-4 border-l-emerald-500">
+          <div class="text-xs text-slate-500 font-medium">เสร็จสิ้น</div>
+          <div id="kpiCompleted" class="text-2xl font-bold text-emerald-600 mt-1">0</div>
+        </div>
+        <div class="glass-card rounded-2xl p-3.5 sm:p-4 shadow-sm border-l-4 border-l-rose-500 col-span-2 lg:col-span-1">
+          <div class="text-xs text-slate-500 font-medium">ยกเลิก</div>
+          <div id="kpiCancelled" class="text-2xl font-bold text-rose-600 mt-1">0</div>
+        </div>
+      </div>
+
+      <!-- Charts -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
+        <div class="glass-card rounded-2xl p-4 sm:p-5 shadow-sm lg:col-span-2">
+          <h3 class="font-bold text-slate-800 mb-3 flex items-center gap-2 text-sm sm:text-base">
+            <i class="fa-solid fa-chart-column text-brand-600"></i> สถิติการจองคิวรายเดือน (พ.ศ.)
+          </h3>
+          <div class="h-56 sm:h-64">
+            <canvas id="monthlyChart"></canvas>
+          </div>
+        </div>
+        <div class="glass-card rounded-2xl p-4 sm:p-5 shadow-sm">
+          <h3 class="font-bold text-slate-800 mb-3 flex items-center gap-2 text-sm sm:text-base">
+            <i class="fa-solid fa-chart-pie text-emerald-600"></i> สัดส่วนตามประเภทบริการ
+          </h3>
+          <div class="h-56 sm:h-64">
+            <canvas id="serviceChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. THAI CALENDAR VIEW (+ TODAY'S QUEUES BELOW) -->
+    <section id="view-calendar" class="hidden space-y-4">
+      <div class="glass-card rounded-2xl p-3.5 sm:p-5 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-lg sm:text-xl font-bold text-slate-800 flex items-center gap-2">
+              <i class="fa-solid fa-calendar-days text-brand-600"></i>
+              <span id="calMonthYearTitle">ปฏิทินการจองคิว</span>
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">แตะที่วันที่ในปฏิทินเพื่อดูรายการคิวหรือกดจองคิวในวันนั้น</p>
+          </div>
+
+          <div class="grid grid-cols-3 sm:flex items-center gap-1.5 sm:gap-2">
+            <button onclick="changeCalendarMonth(-1)" class="py-2 px-2.5 sm:px-3 bg-slate-100 active:bg-slate-200 rounded-xl text-xs sm:text-sm font-medium transition text-center">
+              <i class="fa-solid fa-chevron-left"></i> ก่อนหน้า
+            </button>
+            <button onclick="resetCalendarToToday()" class="py-2 px-2.5 sm:px-3 bg-brand-50 text-brand-700 active:bg-brand-100 rounded-xl text-xs sm:text-sm font-semibold transition text-center">
+              วันนี้
+            </button>
+            <button onclick="changeCalendarMonth(1)" class="py-2 px-2.5 sm:px-3 bg-slate-100 active:bg-slate-200 rounded-xl text-xs sm:text-sm font-medium transition text-center">
+              ถัดไป <i class="fa-solid fa-chevron-right"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Legend -->
+        <div class="flex flex-wrap gap-3 sm:gap-4 text-[11px] sm:text-xs mb-3 text-slate-600">
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> รออนุมัติ</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-sky-500"></span> ยืนยันแล้ว</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> เสร็จสิ้น</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-400"></span> วันหยุด</span>
+        </div>
+
+        <!-- Calendar Grid -->
+        <div class="grid grid-cols-7 gap-px bg-slate-200 border border-slate-200 rounded-t-xl overflow-hidden text-center">
+          <div class="bg-rose-50 py-2 text-xs font-bold text-rose-700"><span class="sm:hidden">อา</span><span class="hidden sm:inline">อาทิตย์</span></div>
+          <div class="bg-slate-100 py-2 text-xs font-bold text-slate-700"><span class="sm:hidden">จ</span><span class="hidden sm:inline">จันทร์</span></div>
+          <div class="bg-slate-100 py-2 text-xs font-bold text-slate-700"><span class="sm:hidden">อ</span><span class="hidden sm:inline">อังคาร</span></div>
+          <div class="bg-slate-100 py-2 text-xs font-bold text-slate-700"><span class="sm:hidden">พ</span><span class="hidden sm:inline">พุธ</span></div>
+          <div class="bg-slate-100 py-2 text-xs font-bold text-slate-700"><span class="sm:hidden">พฤ</span><span class="hidden sm:inline">พฤหัสบดี</span></div>
+          <div class="bg-slate-100 py-2 text-xs font-bold text-slate-700"><span class="sm:hidden">ศ</span><span class="hidden sm:inline">ศุกร์</span></div>
+          <div class="bg-indigo-50 py-2 text-xs font-bold text-indigo-700"><span class="sm:hidden">ส</span><span class="hidden sm:inline">เสาร์</span></div>
+        </div>
+        <div id="calendarGrid" class="grid grid-cols-7 gap-px bg-slate-200 border-x border-b border-slate-200 rounded-b-xl overflow-hidden"></div>
+      </div>
+
+      <!-- คิวรับบริการวันนี้ (แสดงด้านล่างปฏิทินทั้ง Admin และ User) -->
+      <div class="glass-card rounded-2xl p-4 sm:p-5 shadow-sm">
+        <div class="flex items-center justify-between gap-2 mb-3.5">
+          <div>
+            <h3 class="font-bold text-slate-800 text-base sm:text-lg flex items-center gap-2">
+              <i class="fa-solid fa-clock text-amber-500"></i> คิวรับบริการวันนี้
+            </h3>
+            <p class="text-xs text-slate-500 mt-0.5" id="todayCalendarLabel"></p>
+          </div>
+          <button onclick="switchTab('booking')" class="px-3.5 py-2 bg-brand-600 active:bg-brand-700 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-sm transition shrink-0">
+            + จองคิวใหม่
+          </button>
+        </div>
+        <div id="todayQueuesContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+      </div>
+    </section>
+
+    <!-- 3. BOOKING FORM VIEW -->
+    <section id="view-booking" class="hidden max-w-3xl mx-auto">
+      <div class="glass-card rounded-2xl p-4 sm:p-8 shadow-sm">
+        <div class="border-b border-slate-200 pb-3.5 mb-5">
+          <h2 class="text-lg sm:text-xl font-bold text-slate-800 flex items-center gap-2">
+            <i class="fa-solid fa-ticket text-brand-600"></i> จองคิวรับบริการล่วงหน้า
+          </h2>
+          <p class="text-xs text-slate-500 mt-1">กรอกวันที่แบบ พ.ศ. 8 หลัก (เช่น 06122569) หรือกดปุ่มปฏิทิน พ.ศ. เพื่อเลือกวันที่</p>
+        </div>
+
+        <form id="bookingForm" onsubmit="handleBookingSubmit(event)" class="space-y-4 sm:space-y-5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+            <div>
+              <label class="block text-sm font-semibold text-slate-700 mb-1">ชื่อ-นามสกุล ผู้รับบริการ *</label>
+              <input type="text" id="bkCustomerName" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-brand-500 outline-none" />
+            </div>
+            <div>
+              <label class="block text-sm font-semibold text-slate-700 mb-1">เบอร์โทรศัพท์ติดต่อ *</label>
+              <input type="tel" id="bkPhone" inputmode="numeric" required maxlength="10" oninput="this.value = this.value.replace(/\D/g, '').slice(0, 10)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-brand-500 outline-none font-mono" />
+            </div>
+          </div>
+
+          <!-- Select Service -->
+          <div>
+            <label class="block text-sm font-semibold text-slate-700 mb-1">ประเภทงานบริการ *</label>
+            <select id="bkServiceId" required onchange="loadAvailableSlots()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-brand-500 outline-none bg-white"></select>
+            <p id="bkServiceDesc" class="text-xs text-slate-500 mt-1"></p>
+          </div>
+
+          <!-- Thai Date 8-Digit Input + Picker -->
+          <div>
+            <label class="block text-sm font-semibold text-slate-700 mb-1">
+              วันที่ต้องการรับบริการ (พ.ศ. 8 หลัก เช่น 06122569) *
+            </label>
+            <div class="flex items-center gap-2">
+              <input
+                type="text"
+                id="bkThaiDate8"
+                maxlength="8"
+                inputmode="numeric"
+                required
+                placeholder="ววดดปปปป (เช่น 06122569)"
+                oninput="onThai8Input(this, 'bkThaiDatePreview', 'bkIsoDate', loadAvailableSlots)"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-brand-500 outline-none font-mono tracking-wider"
+              />
+              <button type="button" onclick="openThaiDatePickerModal('bkThaiDate8', 'bkThaiDatePreview', 'bkIsoDate', loadAvailableSlots)" class="px-3.5 sm:px-4 py-2.5 bg-brand-50 active:bg-brand-100 text-brand-700 border border-brand-200 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition shrink-0">
+                <i class="fa-solid fa-calendar-days mr-1"></i> ปฏิทิน พ.ศ.
+              </button>
+            </div>
+            <input type="hidden" id="bkIsoDate" />
+            <div id="bkThaiDatePreview" class="text-xs font-medium text-brand-700 mt-1.5 flex items-center gap-1.5"></div>
+          </div>
+
+          <!-- Time Slots -->
+          <div>
+            <label class="block text-sm font-semibold text-slate-700 mb-2">เลือกช่วงเวลาเข้ารับบริการ *</label>
+            <div id="slotsContainer" class="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
+              <div class="col-span-full text-sm text-slate-400 bg-slate-50 p-4 rounded-xl text-center border border-dashed border-slate-200">
+                กรุณาเลือกประเภทบริการและวันที่ (พ.ศ.) เพื่อตรวจสอบคิวว่าง
+              </div>
+            </div>
+            <input type="hidden" id="bkSelectedSlot" required />
+          </div>
+
+          <!-- Note -->
+          <div>
+            <label class="block text-sm font-semibold text-slate-700 mb-1">รายละเอียดเพิ่มเติม / เรื่องที่ติดต่อ</label>
+            <textarea id="bkNote" rows="2" placeholder="ระบุรายละเอียดเบื้องต้น (ถ้ามี)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-brand-500 outline-none"></textarea>
+          </div>
+
+          <button type="submit" class="w-full py-3.5 bg-brand-600 hover:bg-brand-700 active:scale-[0.99] text-white font-bold rounded-2xl shadow-md transition flex items-center justify-center gap-2">
+            <i class="fa-solid fa-circle-check"></i> ยืนยันการจองคิว
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- 4. BOOKINGS LIST & STATUS VIEW -->
+    <section id="view-list" class="hidden space-y-4">
+      <div class="glass-card rounded-2xl p-4 sm:p-5 shadow-sm">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 id="listSectionTitle" class="text-lg sm:text-xl font-bold text-slate-800">รายการจองคิว</h2>
+            <p class="text-xs text-slate-500">ตรวจสอบสถานะคิว ดูบัตรคิวดิจิทัล หรือจัดการรายการจอง</p>
+          </div>
+          <div class="grid grid-cols-1 sm:flex flex-wrap items-center gap-2">
+            <input type="text" id="filterSearch" oninput="renderBookingsTable()" placeholder="ค้นหาเลขคิว / ชื่อ / บริการ..." class="w-full sm:w-56 px-3.5 py-2 rounded-xl border border-slate-300 outline-none focus:ring-2 focus:ring-brand-500" />
+            <div class="flex gap-2">
+              <select id="filterStatus" onchange="renderBookingsTable()" class="flex-1 sm:w-auto px-3 py-2 rounded-xl border border-slate-300 outline-none bg-white">
+                <option value="ALL">ทุกสถานะ</option>
+                <option value="รออนุมัติ">รออนุมัติ</option>
+                <option value="ยืนยันแล้ว">ยืนยันแล้ว</option>
+                <option value="กำลังรับบริการ">กำลังรับบริการ</option>
+                <option value="เสร็จสิ้น">เสร็จสิ้น</option>
+                <option value="ยกเลิก">ยกเลิก</option>
+              </select>
+              <button id="exportCsvBtn" onclick="exportBookingsCSV()" class="hidden px-3.5 py-2 bg-emerald-600 active:bg-emerald-700 text-white text-sm font-medium rounded-xl transition shrink-0">
+                <i class="fa-solid fa-file-csv mr-1"></i> CSV
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mobile Card List -->
+        <div id="bookingsMobileCards" class="md:hidden space-y-3"></div>
+
+        <!-- Desktop Table -->
+        <div class="hidden md:block overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-100 text-slate-600 text-xs uppercase border-b border-slate-200">
+                <th class="py-3 px-3 rounded-tl-xl">เลขคิว</th>
+                <th class="py-3 px-3">วันที่ / เวลา</th>
+                <th class="py-3 px-3">ประเภทบริการ</th>
+                <th class="py-3 px-3">ผู้รับบริการ</th>
+                <th class="py-3 px-3">สถานะ</th>
+                <th class="py-3 px-3 text-right rounded-tr-xl">จัดการ</th>
+              </tr>
+            </thead>
+            <tbody id="bookingsTableBody" class="divide-y divide-slate-100 text-sm"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. ADMIN: MANAGE CUSTOMERS VIEW -->
+    <section id="view-admin-users" class="hidden space-y-4">
+      <div class="glass-card rounded-2xl p-4 sm:p-6 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-lg sm:text-xl font-bold text-slate-800 flex items-center gap-2">
+              <i class="fa-solid fa-users text-brand-600"></i> จัดการข้อมูลผู้รับบริการ
+            </h2>
+            <p class="text-xs text-slate-500">เพิ่ม แก้ไข หรือลบรายชื่อผู้รับบริการที่ลงทะเบียนในระบบ</p>
+          </div>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input type="text" id="filterUserSearch" oninput="renderUsersManagement()" placeholder="ค้นหาชื่อหรือเบอร์โทร..." class="px-3.5 py-2 rounded-xl border border-slate-300 outline-none focus:ring-2 focus:ring-brand-500" />
+            <button onclick="openUserModal()" class="px-4 py-2.5 bg-brand-600 active:bg-brand-700 text-white text-sm font-semibold rounded-xl shadow-sm transition whitespace-nowrap">
+              + เพิ่มผู้รับบริการ
+            </button>
+          </div>
+        </div>
+
+        <!-- Mobile User Cards -->
+        <div id="usersMobileCards" class="md:hidden space-y-2.5"></div>
+
+        <!-- Desktop User Table -->
+        <div class="hidden md:block overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-100 text-slate-600 text-xs uppercase border-b border-slate-200">
+                <th class="py-3 px-3 rounded-tl-xl">รหัสสมาชิก</th>
+                <th class="py-3 px-3">ชื่อ-นามสกุล</th>
+                <th class="py-3 px-3">เบอร์โทรศัพท์</th>
+                <th class="py-3 px-3">วันที่ลงทะเบียน</th>
+                <th class="py-3 px-3 text-right rounded-tr-xl">จัดการ</th>
+              </tr>
+            </thead>
+            <tbody id="usersTableBody" class="divide-y divide-slate-100 text-sm"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. ADMIN: MANAGE SERVICES & SETTINGS VIEW -->
+    <section id="view-admin-services" class="hidden space-y-4 sm:space-y-6">
+      <!-- Services Management -->
+      <div class="glass-card rounded-2xl p-4 sm:p-6 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-lg sm:text-xl font-bold text-slate-800">จัดการประเภทงานบริการ</h2>
+            <p class="text-xs text-slate-500">เพิ่ม แก้ไข หรือลบงานบริการ และกำหนดจำนวนรับคิวสูงสุดต่อรอบ</p>
+          </div>
+          <button onclick="openServiceModal()" class="px-4 py-2.5 bg-brand-600 active:bg-brand-700 text-white text-sm font-semibold rounded-xl shadow-sm transition self-start sm:self-auto">
+            + เพิ่มงานบริการใหม่
+          </button>
+        </div>
+
+        <div id="adminServicesGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5"></div>
+      </div>
+
+      <!-- System Settings (Slots, Auto Thai Holidays, LINE OA Group, Telegram) -->
+      <div class="glass-card rounded-2xl p-4 sm:p-6 shadow-sm space-y-5">
+        <h3 class="text-base sm:text-lg font-bold text-slate-800 border-b border-slate-200 pb-3">
+          <i class="fa-solid fa-sliders text-brand-600 mr-1.5"></i> ตั้งค่าระบบ ช่วงเวลา วันหยุด และการแจ้งเตือน
+        </h3>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
+          <!-- Left Column: Org Name, Time Slots, LINE OA & Telegram -->
+          <div class="space-y-4">
+            <div>
+              <label class="block text-sm font-semibold text-slate-700 mb-1">ชื่อหน่วยงาน / ศูนย์บริการ</label>
+              <input type="text" id="setOrgName" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300" />
+            </div>
+
+            <div>
+              <label class="block text-sm font-semibold text-slate-700 mb-1">ช่วงเวลาเปิดรับจอง (บรรทัดละ 1 ช่วงเวลา)</label>
+              <textarea id="setTimeSlots" rows="5" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-mono"></textarea>
+            </div>
+
+            <!-- LINE OA Group Notification Box -->
+            <div class="bg-emerald-50/70 p-3.5 rounded-2xl border border-emerald-200 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="text-xs font-bold text-emerald-900">
+                  <i class="fa-brands fa-line text-emerald-600 text-sm mr-1"></i> แจ้งเตือนคิวใหม่ผ่าน LINE OA (เข้ากลุ่ม)
+                </div>
+                <button type="button" onclick="testLineNotify()" class="px-2.5 py-1 bg-emerald-600 active:bg-emerald-700 text-white text-[11px] font-semibold rounded-lg shadow-sm transition shrink-0">
+                  ทดสอบส่งเข้ากลุ่ม
+                </button>
+              </div>
+              <input type="text" id="setLineToken" placeholder="LINE Channel Access Token (Long-lived)" class="w-full px-3 py-2 rounded-xl border border-emerald-300 bg-white text-sm font-mono" />
+              <input type="text" id="setLineGroupId" placeholder="LINE Group ID (ขึ้นต้นด้วย C... เช่น C1234abcd...)" class="w-full px-3 py-2 rounded-xl border border-emerald-300 bg-white text-sm font-mono" />
+              <p class="text-[11px] text-emerald-800 leading-relaxed">
+                * เชิญบอท LINE OA เข้ากลุ่ม แล้วพิมพ์คำว่า <code class="bg-white px-1.5 py-0.5 rounded border border-emerald-200 font-bold">!id</code> ในกลุ่ม บอทจะตอบกลับรหัส Group ID ให้อัตโนมัติ
+              </p>
+            </div>
+
+            <!-- Telegram Notification Box (Optional) -->
+            <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2">
+              <div class="text-xs font-bold text-slate-700"><i class="fa-brands fa-telegram text-sky-500 mr-1"></i> แจ้งเตือนผ่าน Telegram Bot (สำรอง/ไม่บังคับ)</div>
+              <input type="text" id="setTgToken" placeholder="Telegram Bot Token" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+              <input type="text" id="setTgChatId" placeholder="Telegram Chat ID" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+          </div>
+
+          <!-- Right Column: Auto Thai Public Holidays & Manual Holidays -->
+          <div class="space-y-3.5">
+            <!-- Auto Thai Public Holidays Box -->
+            <div class="bg-amber-50/70 border border-amber-200 rounded-2xl p-3.5 space-y-2.5">
+              <div class="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+                <i class="fa-solid fa-wand-magic-sparkles text-amber-600"></i> เพิ่มวันหยุดราชการไทยโดยอัตโนมัติ
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="autoHolidayBeYear" class="px-3 py-2 rounded-xl border border-amber-300 bg-white font-semibold text-slate-800">
+                  <option value="2569">พ.ศ. 2569</option>
+                  <option value="2570">พ.ศ. 2570</option>
+                  <option value="2571">พ.ศ. 2571</option>
+                  <option value="2572">พ.ศ. 2572</option>
+                  <option value="2573">พ.ศ. 2573</option>
+                </select>
+                <button type="button" onclick="autoAddThaiPublicHolidays()" class="flex-1 py-2 px-3 bg-amber-600 active:bg-amber-700 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-sm transition">
+                  เพิ่มวันหยุดราชการทั้งปี
+                </button>
+              </div>
+              <div class="flex justify-between items-center pt-1">
+                <button type="button" onclick="autoAddMonthWeekends()" class="text-xs text-brand-700 font-semibold underline">
+                  + เพิ่มวันเสาร์-อาทิตย์ของเดือนปัจจุบันในปฏิทิน
+                </button>
+                <button type="button" onclick="clearAllHolidays()" class="text-xs text-rose-600 font-semibold underline">
+                  ล้างวันหยุดทั้งหมด
+                </button>
+              </div>
+            </div>
+
+            <!-- Manual Holiday Add -->
+            <div>
+              <label class="block text-sm font-semibold text-slate-700 mb-1">เพิ่มวันหยุดเฉพาะกิจ (พ.ศ. 8 หลัก)</label>
+              <div class="flex flex-col sm:flex-row gap-2">
+                <input type="text" id="holidayDate8" maxlength="8" inputmode="numeric" placeholder="เช่น 31122569" oninput="onThai8Input(this, 'holidayPreview', 'holidayIso')" class="w-full sm:w-36 px-3 py-2 rounded-xl border border-slate-300 font-mono" />
+                <input type="hidden" id="holidayIso" />
+                <input type="text" id="holidayReason" placeholder="เหตุผล เช่น วันหยุดพิเศษ" class="flex-1 px-3 py-2 rounded-xl border border-slate-300" />
+                <button type="button" onclick="addHolidayItem()" class="px-4 py-2 bg-rose-600 active:bg-rose-700 text-white text-sm font-semibold rounded-xl shrink-0">เพิ่ม</button>
+              </div>
+              <div id="holidayPreview" class="text-xs text-slate-500 mt-1"></div>
+            </div>
+
+            <!-- Holiday List -->
+            <div class="border border-slate-200 rounded-xl p-2.5 bg-slate-50/50">
+              <div class="text-xs font-semibold text-slate-600 mb-2 flex justify-between">
+                <span>รายการวันหยุดที่ตั้งค่าไว้</span>
+                <span id="holidayCountBadge" class="text-rose-600 font-bold">0 วัน</span>
+              </div>
+              <div id="holidayListContainer" class="space-y-1.5 max-h-64 overflow-y-auto"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex justify-end pt-2">
+          <button onclick="saveSystemSettings()" class="w-full sm:w-auto px-6 py-3 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold rounded-2xl shadow-md transition">
+            <i class="fa-solid fa-floppy-disk mr-1"></i> บันทึกการตั้งค่าทั้งหมด
+          </button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== JAVASCRIPT LOGIC ==================== -->
+  <script>
+    // Global State
+    let currentUser = null;
+    let appData = {
+      users: [],
+      services: [],
+      bookings: [],
+      calendarBookings: [],
+      settings: { org_name: '', time_slots: [], holidays: [] }
+    };
+    let calYear = new Date().getFullYear();
+    let calMonth = new Date().getMonth();
+    let monthlyChartInstance = null;
+    let serviceChartInstance = null;
+
+    const THAI_MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    const THAI_MONTHS_FULL = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+    const THAI_DAYS_FULL = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
+
+    const isDemoMode = () => GAS_API_URL.includes("YOUR_DEPLOYMENT_ID");
+
+    // ==========================================
+    // THAI BUDDHIST ERA DATE UTILITIES
+    // ==========================================
+    function getTodayISO() {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    }
+
+    function isoToShortThai(isoStr) {
+      if (!isoStr || !isoStr.includes('-')) return isoStr || '-';
+      const [y, m, d] = isoStr.split('-').map(Number);
+      return `${d} ${THAI_MONTHS_SHORT[m - 1]} ${y + 543}`;
+    }
+
+    function isoToFullThai(isoStr) {
+      if (!isoStr) return '-';
+      const [y, m, d] = isoStr.split('-').map(Number);
+      const dt = new Date(y, m - 1, d);
+      return `วัน${THAI_DAYS_FULL[dt.getDay()]}ที่ ${d} ${THAI_MONTHS_FULL[m - 1]} พ.ศ. ${y + 543}`;
+    }
+
+    function isoToThai8(isoStr) {
+      if (!isoStr) return '';
+      const [y, m, d] = isoStr.split('-').map(Number);
+      return `${String(d).padStart(2, '0')}${String(m).padStart(2, '0')}${y + 543}`;
+    }
+
+    function parseThai8ToISO(digits) {
+      if (!/^\d{8}$/.test(digits)) return null;
+      const d = parseInt(digits.slice(0, 2), 10);
+      const m = parseInt(digits.slice(2, 4), 10);
+      const beYear = parseInt(digits.slice(4, 8), 10);
+      const ceYear = beYear - 543;
+      if (m < 1 || m > 12 || d < 1 || d > 31 || ceYear < 1900 || ceYear > 2200) return null;
+      const dt = new Date(ceYear, m - 1, d);
+      if (dt.getFullYear() !== ceYear || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+      return `${ceYear}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+
+    function getThaiTimestampNow() {
+      const now = new Date();
+      return `${isoToShortThai(getTodayISO())} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} น.`;
+    }
+
+    function onThai8Input(inputEl, previewId, hiddenIsoId, callback) {
+      inputEl.value = inputEl.value.replace(/\D/g, '').slice(0, 8);
+      const previewEl = document.getElementById(previewId);
+      const hiddenEl = document.getElementById(hiddenIsoId);
+
+      if (inputEl.value.length === 8) {
+        const iso = parseThai8ToISO(inputEl.value);
+        if (iso) {
+          hiddenEl.value = iso;
+          previewEl.innerHTML = `<i class="fa-solid fa-circle-check text-emerald-600"></i> <span class="text-emerald-700">${isoToFullThai(iso)}</span>`;
+          if (typeof callback === 'function') callback();
+        } else {
+          hiddenEl.value = '';
+          previewEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation text-rose-600"></i> <span class="text-rose-600">วันที่ไม่ถูกต้องในปฏิทิน กรุณาตรวจสอบอีกครั้ง</span>`;
+        }
+      } else {
+        hiddenEl.value = '';
+        previewEl.innerHTML = `<span class="text-slate-400">กรอกตัวเลขให้ครบ 8 หลัก (เช่น ${isoToThai8(getTodayISO())})</span>`;
+      }
+    }
+
+    function openThaiDatePickerModal(input8Id, previewId, hiddenIsoId, callback) {
+      const currentIso = document.getElementById(hiddenIsoId).value || getTodayISO();
+      const [initY, initM] = currentIso.split('-').map(Number);
+      let pYear = initY;
+      let pMonth = initM - 1;
+
+      const renderPickerHtml = () => {
+        const firstDay = new Date(pYear, pMonth, 1).getDay();
+        const daysInMonth = new Date(pYear, pMonth + 1, 0).getDate();
+        let cells = '';
+        for (let i = 0; i < firstDay; i++) cells += `<div></div>`;
+        for (let d = 1; d <= daysInMonth; d++) {
+          const iso = `${pYear}-${String(pMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+          const isSelected = iso === document.getElementById(hiddenIsoId).value;
+          cells += `
+            <button type="button" data-iso="${iso}" class="thai-pick-day py-2.5 rounded-xl text-sm font-medium transition ${
+              isSelected ? 'bg-brand-600 text-white font-bold shadow-sm' : 'hover:bg-brand-50 text-slate-700'
+            }">${d}</button>`;
+        }
+
+        return `
+          <div class="text-left">
+            <div class="flex items-center justify-between mb-3 bg-slate-100 p-2 rounded-xl">
+              <button type="button" id="pkPrev" class="px-3 py-1.5 bg-white rounded-lg shadow-sm text-xs font-bold">&lt;</button>
+              <span class="font-bold text-slate-800 text-sm">${THAI_MONTHS_FULL[pMonth]} พ.ศ. ${pYear + 543}</span>
+              <button type="button" id="pkNext" class="px-3 py-1.5 bg-white rounded-lg shadow-sm text-xs font-bold">&gt;</button>
+            </div>
+            <div class="grid grid-cols-7 gap-1 text-center text-xs font-bold text-slate-400 mb-1">
+              <div>อา</div><div>จ</div><div>อ</div><div>พ</div><div>พฤ</div><div>ศ</div><div>ส</div>
+            </div>
+            <div class="grid grid-cols-7 gap-1 text-center">${cells}</div>
+          </div>`;
+      };
+
+      Swal.fire({
+        title: 'เลือกวันที่ (ปฏิทิน พ.ศ.)',
+        html: renderPickerHtml(),
+        showConfirmButton: false,
+        showCancelButton: true,
+        cancelButtonText: 'ปิด',
+        didOpen: () => {
+          const bindEvents = () => {
+            document.getElementById('pkPrev').onclick = () => {
+              pMonth--;
+              if (pMonth < 0) { pMonth = 11; pYear--; }
+              Swal.getHtmlContainer().innerHTML = renderPickerHtml();
+              bindEvents();
+            };
+            document.getElementById('pkNext').onclick = () => {
+              pMonth++;
+              if (pMonth > 11) { pMonth = 0; pYear++; }
+              Swal.getHtmlContainer().innerHTML = renderPickerHtml();
+              bindEvents();
+            };
+            document.querySelectorAll('.thai-pick-day').forEach(btn => {
+              btn.onclick = () => {
+                const chosenIso = btn.getAttribute('data-iso');
+                const input8El = document.getElementById(input8Id);
+                input8El.value = isoToThai8(chosenIso);
+                onThai8Input(input8El, previewId, hiddenIsoId, callback);
+                Swal.close();
+              };
+            });
+          };
+          bindEvents();
+        }
+      });
+    }
+
+    // ==========================================
+    // LOCAL DEMO DATABASE ENGINE (PREVIEW MODE)
+    // ==========================================
+    const DEMO_STORAGE_KEY = 'thai_queue_system_v5_db';
+
+    function getDemoDB() {
+      const saved = localStorage.getItem(DEMO_STORAGE_KEY);
+      if (saved) return JSON.parse(saved);
+
+      const today = getTodayISO();
+      const [ty, tm, td] = today.split('-').map(Number);
+      const beShort = String(ty + 543).slice(-2);
+      const qPrefix = `Q${beShort}${String(tm).padStart(2, '0')}${String(td).padStart(2, '0')}`;
+
+      const initialDB = {
+        users: [
+          { user_id: 'USR-001', username: 'admin', password_hash: '1234', full_name: 'ผู้ดูแลระบบหลัก', phone: '0800000000', role: 'admin', created_at: isoToShortThai(today) },
+          { user_id: 'USR-002', username: '0812345678', password_hash: '', full_name: 'สมชาย ใจดี', phone: '0812345678', role: 'user', created_at: isoToShortThai(today) },
+          { user_id: 'USR-003', username: '0898765432', password_hash: '', full_name: 'สุภาพร รักเรียน', phone: '0898765432', role: 'user', created_at: isoToShortThai(today) }
+        ],
+        services: [
+          { service_id: 'SRV-001', service_name: 'ติดต่อสอบถามและยื่นเอกสารทั่วไป', description: 'บริการตรวจสอบและรับเรื่องเอกสาร', duration_min: '30', max_per_slot: '3', status: 'active' },
+          { service_id: 'SRV-002', service_name: 'ขอรับคำปรึกษาเฉพาะด้าน', description: 'พบเจ้าหน้าที่ผู้เชี่ยวชาญแบบรายบุคคล', duration_min: '60', max_per_slot: '2', status: 'active' },
+          { service_id: 'SRV-003', service_name: 'ขอคัดสำเนาและรับรองเอกสาร', description: 'บริการออกหนังสือรับรองและสำเนาทะเบียน', duration_min: '30', max_per_slot: '4', status: 'active' }
+        ],
+        bookings: [
+          {
+            booking_id: 'BK-1001',
+            queue_no: `${qPrefix}-001`,
+            user_id: 'USR-002',
+            customer_name: 'สมชาย ใจดี',
+            phone: '0812345678',
+            service_id: 'SRV-001',
+            service_name: 'ติดต่อสอบถามและยื่นเอกสารทั่วไป',
+            booking_date_iso: today,
+            booking_date_th: isoToShortThai(today),
+            time_slot: '09:30 - 10:30',
+            note: 'ยื่นเอกสารขอรับสิทธิ',
+            status: 'ยืนยันแล้ว',
+            admin_remark: 'ติดต่อช่องบริการที่ 1',
+            created_at: getThaiTimestampNow()
+          },
+          {
+            booking_id: 'BK-1002',
+            queue_no: `${qPrefix}-002`,
+            user_id: 'USR-003',
+            customer_name: 'สุภาพร รักเรียน',
+            phone: '0898765432',
+            service_id: 'SRV-002',
+            service_name: 'ขอรับคำปรึกษาเฉพาะด้าน',
+            booking_date_iso: today,
+            booking_date_th: isoToShortThai(today),
+            time_slot: '13:00 - 14:00',
+            note: 'ปรึกษาด้านข้อมูลทะเบียน',
+            status: 'รออนุมัติ',
+            admin_remark: '',
+            created_at: getThaiTimestampNow()
+          }
+        ],
+        settings: {
+          org_name: 'ศูนย์บริการประชาชนออนไลน์',
+          time_slots: ['08:30 - 09:30', '09:30 - 10:30', '10:30 - 11:30', '13:00 - 14:00', '14:00 - 15:00', '15:00 - 16:00'],
+          holidays: [],
+          line_channel_token: '',
+          line_group_id: '',
+          telegram_bot_token: '',
+          telegram_chat_id: ''
+        }
+      };
+      localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(initialDB));
+      return initialDB;
+    }
+
+    function saveDemoDB(db) {
+      localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(db));
+    }
+
+    function handleDemoApi(action, payload) {
+      const db = getDemoDB();
+
+      if (action === 'loginUserByPhone') {
+        const cleanPhone = String(payload.phone || '').trim();
+        const found = db.users.find(u => u.phone === cleanPhone && u.role === 'user');
+        if (!found) return { status: 'error', message: 'ไม่พบเบอร์โทรศัพท์นี้ในระบบ กรุณาลงทะเบียนสมาชิกก่อนใช้งาน' };
+        return { status: 'success', user: found };
+      }
+
+      if (action === 'login') {
+        const found = db.users.find(u => u.username === payload.username && u.password_hash === payload.password && u.role === 'admin');
+        if (!found) return { status: 'error', message: 'ชื่อผู้ดูแลระบบหรือรหัสผ่านไม่ถูกต้อง' };
+        return { status: 'success', user: found };
+      }
+
+      if (action === 'registerCustomer') {
+        const cleanPhone = String(payload.phone || '').trim();
+        const cleanName = String(payload.full_name || '').trim();
+        if (db.users.some(u => u.phone === cleanPhone)) {
+          return { status: 'error', message: 'เบอร์โทรศัพท์นี้ลงทะเบียนไว้แล้ว กรุณาเข้าสู่ระบบด้วยเบอร์โทรนี้' };
+        }
+        const newUser = {
+          user_id: 'USR-' + String(Date.now()).slice(-5),
+          username: cleanPhone,
+          password_hash: '',
+          full_name: cleanName,
+          phone: cleanPhone,
+          role: 'user',
+          created_at: getThaiTimestampNow()
+        };
+        db.users.push(newUser);
+        saveDemoDB(db);
+        return { status: 'success', user: newUser };
+      }
+
+      if (action === 'getInitialData') {
+        const isAdmin = payload.role === 'admin';
+        const calendarBookings = db.bookings.map(b => (isAdmin || b.user_id === payload.user_id) ? b : {
+          ...b,
+          customer_name: '*** (ผู้รับบริการท่านอื่น) ***',
+          phone: '-',
+          is_other: true
+        });
+        const myBookings = isAdmin ? [...db.bookings].reverse() : db.bookings.filter(b => b.user_id === payload.user_id).reverse();
+        return {
+          status: 'success',
+          users: isAdmin ? db.users.filter(u => u.role === 'user') : [],
+          services: db.services,
+          bookings: myBookings,
+          calendarBookings,
+          settings: db.settings
+        };
+      }
+
+      if (action === 'checkSlotAvailability') {
+        const hol = db.settings.holidays.find(h => h.date_iso === payload.booking_date_iso);
+        if (hol) return { status: 'success', is_holiday: true, holiday_reason: hol.reason, slots: [] };
+        const srv = db.services.find(s => s.service_id === payload.service_id);
+        const max = srv ? parseInt(srv.max_per_slot, 10) : 1;
+        const dayBooked = db.bookings.filter(b => b.booking_date_iso === payload.booking_date_iso && b.service_id === payload.service_id && b.status !== 'ยกเลิก');
+        const slots = db.settings.time_slots.map(slot => {
+          const cnt = dayBooked.filter(b => b.time_slot === slot).length;
+          return { time_slot: slot, booked: cnt, max, remaining: Math.max(0, max - cnt), available: cnt < max };
+        });
+        return { status: 'success', is_holiday: false, slots };
+      }
+
+      if (action === 'createBooking') {
+        const hol = db.settings.holidays.find(h => h.date_iso === payload.booking_date_iso);
+        if (hol) return { status: 'error', message: 'วันที่เลือกเป็นวันหยุดทำการ' };
+        const srv = db.services.find(s => s.service_id === payload.service_id);
+        const max = srv ? parseInt(srv.max_per_slot, 10) : 1;
+        const cnt = db.bookings.filter(b => b.booking_date_iso === payload.booking_date_iso && b.service_id === payload.service_id && b.time_slot === payload.time_slot && b.status !== 'ยกเลิก').length;
+        if (cnt >= max) return { status: 'error', message: 'ช่วงเวลาดังกล่าวเต็มแล้ว' };
+
+        const sameDay = db.bookings.filter(b => b.booking_date_iso === payload.booking_date_iso);
+        const parts = payload.booking_date_iso.split('-');
+        const beShort = String(parseInt(parts[0], 10) + 543).slice(-2);
+        const queueNo = `Q${beShort}${parts[1]}${parts[2]}-${String(sameDay.length + 1).padStart(3, '0')}`;
+        const newBk = {
+          booking_id: 'BK-' + String(Date.now()).slice(-6),
+          queue_no: queueNo,
+          user_id: payload.user_id,
+          customer_name: payload.customer_name,
+          phone: payload.phone,
+          service_id: payload.service_id,
+          service_name: srv ? srv.service_name : '-',
+          booking_date_iso: payload.booking_date_iso,
+          booking_date_th: payload.booking_date_th,
+          time_slot: payload.time_slot,
+          note: payload.note || '-',
+          status: 'รออนุมัติ',
+          admin_remark: '',
+          created_at: getThaiTimestampNow()
+        };
+        db.bookings.push(newBk);
+        saveDemoDB(db);
+        return { status: 'success', booking: newBk };
+      }
+
+      if (action === 'updateBookingStatus') {
+        const target = db.bookings.find(b => b.booking_id === payload.booking_id);
+        if (!target) return { status: 'error', message: 'ไม่พบรายการจอง' };
+        target.status = payload.status;
+        if (payload.admin_remark !== undefined) target.admin_remark = payload.admin_remark;
+        saveDemoDB(db);
+        return { status: 'success' };
+      }
+
+      if (action === 'deleteBooking') {
+        db.bookings = db.bookings.filter(b => b.booking_id !== payload.booking_id);
+        saveDemoDB(db);
+        return { status: 'success' };
+      }
+
+      if (action === 'saveUser') {
+        const cleanPhone = String(payload.phone || '').trim();
+        if (payload.user_id) {
+          const u = db.users.find(item => item.user_id === payload.user_id);
+          if (u) {
+            if (db.users.some(item => item.phone === cleanPhone && item.user_id !== payload.user_id)) {
+              return { status: 'error', message: 'เบอร์โทรศัพท์นี้ซ้ำกับสมาชิกท่านอื่น' };
+            }
+            u.full_name = payload.full_name;
+            u.phone = cleanPhone;
+            u.username = cleanPhone;
+          }
+        } else {
+          if (db.users.some(item => item.phone === cleanPhone)) {
+            return { status: 'error', message: 'เบอร์โทรศัพท์นี้มีอยู่ในระบบแล้ว' };
+          }
+          db.users.push({
+            user_id: 'USR-' + String(Date.now()).slice(-5),
+            username: cleanPhone,
+            password_hash: '',
+            full_name: payload.full_name,
+            phone: cleanPhone,
+            role: 'user',
+            created_at: getThaiTimestampNow()
+          });
+        }
+        saveDemoDB(db);
+        return { status: 'success', message: 'บันทึกข้อมูลผู้รับบริการเรียบร้อย' };
+      }
+
+      if (action === 'deleteUser') {
+        db.users = db.users.filter(u => u.user_id !== payload.user_id);
+        saveDemoDB(db);
+        return { status: 'success' };
+      }
+
+      if (action === 'saveService') {
+        if (payload.service_id) {
+          const s = db.services.find(item => item.service_id === payload.service_id);
+          if (s) Object.assign(s, payload);
+        } else {
+          db.services.push({ ...payload, service_id: 'SRV-' + String(Date.now()).slice(-4) });
+        }
+        saveDemoDB(db);
+        return { status: 'success', message: 'บันทึกงานบริการเรียบร้อย' };
+      }
+
+      if (action === 'deleteService') {
+        db.services = db.services.filter(s => s.service_id !== payload.service_id);
+        saveDemoDB(db);
+        return { status: 'success' };
+      }
+
+      if (action === 'saveSettings') {
+        db.settings = {
+          org_name: payload.org_name,
+          time_slots: payload.time_slots,
+          holidays: payload.holidays,
+          line_channel_token: payload.line_channel_token || '',
+          line_group_id: payload.line_group_id || '',
+          telegram_bot_token: payload.telegram_bot_token || '',
+          telegram_chat_id: payload.telegram_chat_id || ''
+        };
+        saveDemoDB(db);
+        return { status: 'success' };
+      }
+
+      return { status: 'error', message: 'Unknown action' };
+    }
+
+    // ==========================================
+    // API CALLER (AUTO-SWITCH DEMO / GAS)
+    // ==========================================
+    async function callApi(action, payload = {}, showLoader = true) {
+      if (isDemoMode()) {
+        return handleDemoApi(action, payload);
+      }
+      if (showLoader) {
+        Swal.fire({ title: 'กำลังประมวลผล...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+      }
+      try {
+        const res = await fetch(GAS_API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action, payload })
+        });
+        const data = await res.json();
+        if (showLoader) Swal.close();
+        return data;
+      } catch (err) {
+        if (showLoader) Swal.close();
+        Swal.fire('เกิดข้อผิดพลาดในการเชื่อมต่อ', err.message, 'error');
+        throw err;
+      }
+    }
+
+    // ==========================================
+    // INIT & AUTH FLOW
+    // ==========================================
+    window.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('navTodayThai').textContent = isoToFullThai(getTodayISO());
+      if (isDemoMode()) {
+        document.getElementById('demoModeBadge').classList.remove('hidden');
+      }
+      const savedUser = localStorage.getItem('queue_app_user');
+      if (savedUser) {
+        currentUser = JSON.parse(savedUser);
+        enterApp();
+      }
+    });
+
+    function switchAuthMode(mode) {
+      const forms = {
+        'user-login': document.getElementById('userLoginForm'),
+        'register': document.getElementById('registerForm'),
+        'admin-login': document.getElementById('adminLoginForm')
+      };
+      const btns = {
+        'user-login': { el: document.getElementById('tabUserLoginBtn'), activeCls: 'bg-white text-brand-600 shadow-sm' },
+        'register': { el: document.getElementById('tabRegisterBtn'), activeCls: 'bg-white text-emerald-600 shadow-sm' },
+        'admin-login': { el: document.getElementById('tabAdminLoginBtn'), activeCls: 'bg-white text-purple-600 shadow-sm' }
+      };
+
+      Object.keys(forms).forEach(k => {
+        if (k === mode) {
+          forms[k].classList.remove('hidden');
+          btns[k].el.className = `py-2 px-1 text-xs sm:text-sm font-semibold rounded-xl transition ${btns[k].activeCls}`;
+        } else {
+          forms[k].classList.add('hidden');
+          btns[k].el.className = 'py-2 px-1 text-xs sm:text-sm font-semibold rounded-xl text-slate-600 hover:text-slate-800 transition';
+        }
+      });
+    }
+
+    function quickFillUserDemo() {
+      document.getElementById('loginUserPhone').value = '0812345678';
+    }
+
+    function quickFillAdminDemo() {
+      document.getElementById('loginAdminUser').value = 'admin';
+      document.getElementById('loginAdminPass').value = '1234';
+    }
+
+    async function handleUserPhoneLogin(e) {
+      e.preventDefault();
+      const phone = document.getElementById('loginUserPhone').value.trim();
+      if (phone.length < 9) {
+        Swal.fire('เบอร์โทรศัพท์ไม่ถูกต้อง', 'กรุณากรอกเบอร์โทรศัพท์ 9-10 หลัก', 'warning');
+        return;
+      }
+      const res = await callApi('loginUserByPhone', { phone });
+      if (res.status === 'success') {
+        currentUser = res.user;
+        localStorage.setItem('queue_app_user', JSON.stringify(currentUser));
+        enterApp();
+      } else {
+        Swal.fire({
+          icon: 'warning',
+          title: 'ไม่พบข้อมูลเบอร์โทรศัพท์',
+          text: res.message,
+          showCancelButton: true,
+          confirmButtonText: 'ไปหน้าสมัครสมาชิก',
+          cancelButtonText: 'ตรวจสอบเบอร์อีกครั้ง'
+        }).then(r => {
+          if (r.isConfirmed) {
+            switchAuthMode('register');
+            document.getElementById('regPhone').value = phone;
+          }
+        });
+      }
+    }
+
+    async function handleRegisterSubmit(e) {
+      e.preventDefault();
+      const fullName = document.getElementById('regFullName').value.trim();
+      const phone = document.getElementById('regPhone').value.trim();
+
+      if (phone.length < 9) {
+        Swal.fire('เบอร์โทรศัพท์ไม่ถูกต้อง', 'กรุณากรอกเบอร์โทรศัพท์ 9-10 หลัก', 'warning');
+        return;
+      }
+
+      const res = await callApi('registerCustomer', { full_name: fullName, phone });
+      if (res.status === 'success') {
+        currentUser = res.user;
+        localStorage.setItem('queue_app_user', JSON.stringify(currentUser));
+        await Swal.fire({
+          icon: 'success',
+          title: 'ลงทะเบียนสำเร็จ!',
+          text: 'ระบบอนุมัติสมาชิกให้อัตโนมัติเรียบร้อยแล้ว',
+          timer: 1600,
+          showConfirmButton: false
+        });
+        enterApp();
+      } else {
+        Swal.fire('ไม่สามารถลงทะเบียนได้', res.message, 'error');
+      }
+    }
+
+    async function handleAdminLoginSubmit(e) {
+      e.preventDefault();
+      const username = document.getElementById('loginAdminUser').value.trim();
+      const password = document.getElementById('loginAdminPass').value;
+      const res = await callApi('login', { username, password });
+      if (res.status === 'success') {
+        currentUser = res.user;
+        localStorage.setItem('queue_app_user', JSON.stringify(currentUser));
+        enterApp();
+      } else {
+        Swal.fire('เข้าสู่ระบบไม่สำเร็จ', res.message, 'error');
+      }
+    }
+
+    function logout() {
+      localStorage.removeItem('queue_app_user');
+      currentUser = null;
+      document.getElementById('navbar').classList.add('hidden');
+      document.getElementById('mobileBottomNav').classList.add('hidden');
+      document.getElementById('appSection').classList.add('hidden');
+      document.getElementById('authSection').classList.remove('hidden');
+    }
+
+    async function enterApp() {
+      document.getElementById('authSection').classList.add('hidden');
+      document.getElementById('navbar').classList.remove('hidden');
+      document.getElementById('mobileBottomNav').classList.remove('hidden');
+      document.getElementById('appSection').classList.remove('hidden');
+
+      document.getElementById('navUserName').textContent = currentUser.full_name;
+      const roleBadge = document.getElementById('navUserRole');
+      if (currentUser.role === 'admin') {
+        roleBadge.textContent = 'ผู้ดูแลระบบ';
+        roleBadge.className = 'text-[10px] sm:text-xs px-1.5 sm:px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 font-semibold inline-block w-fit ml-auto';
+      } else {
+        roleBadge.textContent = 'ผู้รับบริการ';
+        roleBadge.className = 'text-[10px] sm:text-xs px-1.5 sm:px-2 py-0.5 rounded-full bg-sky-100 text-sky-700 font-semibold inline-block w-fit ml-auto';
+      }
+
+      buildNavigationTabs();
+      await refreshAllData();
+      // Admin เริ่มต้นที่แดชบอร์ด, ผู้รับบริการเริ่มต้นที่ปฏิทินการจอง (พ.ศ.)
+      switchTab(currentUser.role === 'admin' ? 'dashboard' : 'calendar');
+    }
+
+    function buildNavigationTabs() {
+      const isAdmin = currentUser.role === 'admin';
+      const tabs = isAdmin
+        ? [
+            { id: 'dashboard', icon: 'fa-chart-pie', label: 'แดชบอร์ดภาพรวม', shortLabel: 'ภาพรวม' },
+            { id: 'calendar', icon: 'fa-calendar-days', label: 'ปฏิทินการจอง (พ.ศ.)', shortLabel: 'ปฏิทิน' },
+            { id: 'booking', icon: 'fa-plus-circle', label: 'จองคิวรับบริการ', shortLabel: 'จองคิว' },
+            { id: 'list', icon: 'fa-list-check', label: 'จัดการคิวทั้งหมด', shortLabel: 'รายการคิว' },
+            { id: 'admin-users', icon: 'fa-users', label: 'จัดการผู้รับบริการ', shortLabel: 'สมาชิก' },
+            { id: 'admin-services', icon: 'fa-gear', label: 'จัดการงานบริการ & ตั้งค่า', shortLabel: 'ตั้งค่า' }
+          ]
+        : [
+            { id: 'calendar', icon: 'fa-calendar-days', label: 'ปฏิทินการจอง (พ.ศ.)', shortLabel: 'ปฏิทิน' },
+            { id: 'booking', icon: 'fa-plus-circle', label: 'จองคิวรับบริการ', shortLabel: 'จองคิว' },
+            { id: 'list', icon: 'fa-list-check', label: 'ประวัติและสถานะคิวของฉัน', shortLabel: 'คิวของฉัน' }
+          ];
+
+      // Desktop Top Bar
+      document.getElementById('navTabs').innerHTML = tabs.map(t => `
+        <button id="tab-btn-${t.id}" onclick="switchTab('${t.id}')" class="nav-tab-btn px-3.5 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition flex items-center gap-1.5 text-slate-600 hover:bg-white">
+          <i class="fa-solid ${t.icon}"></i> ${t.label}
+        </button>
+      `).join('');
+
+      // Mobile Bottom Bar
+      document.getElementById('mobileNavTabs').innerHTML = tabs.map(t => `
+        <button id="mob-tab-btn-${t.id}" onclick="switchTab('${t.id}')" class="mobile-nav-btn flex-1 min-w-0 py-1.5 px-0.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-500 transition">
+          <i class="fa-solid ${t.icon} text-base"></i>
+          <span class="text-[10px] font-semibold truncate w-full text-center">${t.shortLabel}</span>
+        </button>
+      `).join('');
+    }
+
+    function switchTab(tabId) {
+      const targetView = document.getElementById(`view-${tabId}`);
+      if (!targetView) return;
+
+      document.querySelectorAll('#appSection > section').forEach(sec => sec.classList.add('hidden'));
+      targetView.classList.remove('hidden');
+
+      document.querySelectorAll('.nav-tab-btn').forEach(btn => {
+        btn.classList.remove('bg-brand-600', 'text-white', 'shadow-sm');
+        btn.classList.add('text-slate-600', 'hover:bg-white');
+      });
+      const activeBtn = document.getElementById(`tab-btn-${tabId}`);
+      if (activeBtn) {
+        activeBtn.classList.remove('text-slate-600', 'hover:bg-white');
+        activeBtn.classList.add('bg-brand-600', 'text-white', 'shadow-sm');
+      }
+
+      document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
+        btn.classList.remove('text-brand-600', 'bg-brand-50');
+        btn.classList.add('text-slate-500');
+      });
+      const activeMobBtn = document.getElementById(`mob-tab-btn-${tabId}`);
+      if (activeMobBtn) {
+        activeMobBtn.classList.remove('text-slate-500');
+        activeMobBtn.classList.add('text-brand-600', 'bg-brand-50');
+      }
+
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      if (tabId === 'booking') prepareBookingForm();
+      if (tabId === 'calendar') renderThaiCalendar();
+      if (tabId === 'list') renderBookingsTable();
+      if (tabId === 'admin-users') renderUsersManagement();
+      if (tabId === 'admin-services') renderAdminPanel();
+    }
+
+    async function refreshAllData() {
+      const res = await callApi('getInitialData', { user_id: currentUser.user_id, role: currentUser.role });
+      if (res.status === 'success') {
+        appData = res;
+        document.getElementById('navOrgName').textContent = appData.settings.org_name || 'ระบบจองคิวการรับบริการ';
+        if (currentUser.role === 'admin') {
+          renderDashboard();
+          renderUsersManagement();
+          renderAdminPanel();
+        }
+        renderThaiCalendar();
+        renderBookingsTable();
+      }
+    }
+
+    // ==========================================
+    // 1. ADMIN DASHBOARD RENDERING
+    // ==========================================
+    function renderDashboard() {
+      const list = appData.bookings || [];
+      document.getElementById('kpiTotal').textContent = list.length;
+      document.getElementById('kpiPending').textContent = list.filter(b => b.status === 'รออนุมัติ').length;
+      document.getElementById('kpiConfirmed').textContent = list.filter(b => b.status === 'ยืนยันแล้ว' || b.status === 'กำลังรับบริการ').length;
+      document.getElementById('kpiCompleted').textContent = list.filter(b => b.status === 'เสร็จสิ้น').length;
+      document.getElementById('kpiCancelled').textContent = list.filter(b => b.status === 'ยกเลิก').length;
+
+      renderDashboardCharts(list);
+    }
+
+    function renderDashboardCharts(list) {
+      const currentCeYear = new Date().getFullYear();
+      const monthlyCounts = Array(12).fill(0);
+      list.forEach(b => {
+        if (b.booking_date_iso && b.booking_date_iso.startsWith(String(currentCeYear)) && b.status !== 'ยกเลิก') {
+          const mIdx = parseInt(b.booking_date_iso.split('-')[1], 10) - 1;
+          if (mIdx >= 0 && mIdx < 12) monthlyCounts[mIdx]++;
+        }
+      });
+
+      const ctxM = document.getElementById('monthlyChart').getContext('2d');
+      if (monthlyChartInstance) monthlyChartInstance.destroy();
+      monthlyChartInstance = new Chart(ctxM, {
+        type: 'bar',
+        data: {
+          labels: THAI_MONTHS_SHORT.map(m => `${m} ${String(currentCeYear + 543).slice(-2)}`),
+          datasets: [{
+            label: 'จำนวนคิวที่จอง',
+            data: monthlyCounts,
+            backgroundColor: '#0284c7',
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+        }
+      });
+
+      const serviceMap = {};
+      list.filter(b => b.status !== 'ยกเลิก').forEach(b => {
+        serviceMap[b.service_name] = (serviceMap[b.service_name] || 0) + 1;
+      });
+      const srvLabels = Object.keys(serviceMap);
+      const srvData = Object.values(serviceMap);
+
+      const ctxS = document.getElementById('serviceChart').getContext('2d');
+      if (serviceChartInstance) serviceChartInstance.destroy();
+      serviceChartInstance = new Chart(ctxS, {
+        type: 'doughnut',
+        data: {
+          labels: srvLabels.length ? srvLabels : ['ไม่มีข้อมูล'],
+          datasets: [{
+            data: srvData.length ? srvData : [1],
+            backgroundColor: srvData.length ? ['#0284c7', '#10b981', '#8b5cf6', '#f59e0b', '#ec4899'] : ['#e2e8f0']
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { family: 'Prompt', size: 11 } } } }
+        }
+      });
+    }
+
+    // ==========================================
+    // 2. THAI CALENDAR & TODAY'S QUEUES BELOW
+    // ==========================================
+    function changeCalendarMonth(delta) {
+      calMonth += delta;
+      if (calMonth < 0) { calMonth = 11; calYear--; }
+      if (calMonth > 11) { calMonth = 0; calYear++; }
+      renderThaiCalendar();
+    }
+
+    function resetCalendarToToday() {
+      const now = new Date();
+      calYear = now.getFullYear();
+      calMonth = now.getMonth();
+      renderThaiCalendar();
+    }
+
+    function renderThaiCalendar() {
+      document.getElementById('calMonthYearTitle').textContent = `${THAI_MONTHS_FULL[calMonth]} พ.ศ. ${calYear + 543}`;
+      const grid = document.getElementById('calendarGrid');
+      const firstDay = new Date(calYear, calMonth, 1).getDay();
+      const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+      const todayIso = getTodayISO();
+      const holidays = appData.settings.holidays || [];
+      const allCalBookings = appData.calendarBookings || [];
+
+      let html = '';
+      for (let i = 0; i < firstDay; i++) {
+        html += `<div class="bg-slate-50/70 calendar-cell p-1.5 sm:p-2"></div>`;
+      }
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const iso = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const isToday = iso === todayIso;
+        const holiday = holidays.find(h => h.date_iso === iso);
+        const dayBookings = allCalBookings.filter(b => b.booking_date_iso === iso && b.status !== 'ยกเลิก');
+        const pendingCnt = dayBookings.filter(b => b.status === 'รออนุมัติ').length;
+        const activeCnt = dayBookings.filter(b => b.status !== 'รออนุมัติ').length;
+
+        html += `
+          <div onclick="openDayDetailModal('${iso}')" class="bg-white calendar-cell p-1 sm:p-2 cursor-pointer flex flex-col justify-between ${holiday ? 'bg-rose-50/70' : ''}">
+            <div class="flex items-center justify-between">
+              <span class="w-6 h-6 flex items-center justify-center rounded-full text-xs font-bold ${
+                isToday ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-700'
+              }">${d}</span>
+              ${holiday ? `<span class="text-[9px] sm:text-[10px] px-1 sm:px-1.5 py-0.5 bg-rose-100 text-rose-700 rounded font-medium">หยุด</span>` : ''}
+            </div>
+
+            <div class="space-y-0.5 sm:space-y-1 mt-1">
+              ${pendingCnt > 0 ? `
+                <div class="text-[10px] sm:text-xs px-1 sm:px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold truncate">
+                  <span class="sm:hidden">รอ ${pendingCnt}</span>
+                  <span class="hidden sm:inline">รอ ${pendingCnt} คิว</span>
+                </div>` : ''}
+              ${activeCnt > 0 ? `
+                <div class="text-[10px] sm:text-xs px-1 sm:px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 font-semibold truncate">
+                  <span class="sm:hidden">นัด ${activeCnt}</span>
+                  <span class="hidden sm:inline">ยืนยัน ${activeCnt} คิว</span>
+                </div>` : ''}
+              ${!holiday && dayBookings.length === 0 ? `<div class="text-[10px] text-slate-300 hidden sm:block">ว่าง</div>` : ''}
+            </div>
+          </div>
+        `;
+      }
+      grid.innerHTML = html;
+      renderTodayQueuesBelowCalendar();
+    }
+
+    function renderTodayQueuesBelowCalendar() {
+      const list = appData.bookings || [];
+      const todayIso = getTodayISO();
+      const isAdmin = currentUser.role === 'admin';
+
+      const labelEl = document.getElementById('todayCalendarLabel');
+      if (labelEl) labelEl.textContent = isoToFullThai(todayIso);
+
+      const todayContainer = document.getElementById('todayQueuesContainer');
+      if (!todayContainer) return;
+
+      const todayList = list.filter(b => b.booking_date_iso === todayIso && b.status !== 'ยกเลิก');
+      if (todayList.length === 0) {
+        todayContainer.innerHTML = `<div class="col-span-full text-center py-6 text-sm text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">ยังไม่มีรายการคิวรับบริการในวันนี้</div>`;
+        return;
+      }
+
+      todayContainer.innerHTML = todayList.map(b => `
+        <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/80 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-bold text-brand-700 text-sm">${b.queue_no}</span>
+              ${getStatusBadge(b.status)}
+            </div>
+            <div class="text-sm font-semibold text-slate-800 mt-1 truncate">${b.customer_name}</div>
+            <div class="text-xs text-slate-500 truncate">${b.service_name} • ${b.time_slot}</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            ${isAdmin ? `
+              <button onclick="openAdminUpdateBookingModal('${b.booking_id}')" class="w-9 h-9 flex items-center justify-center bg-sky-100 text-sky-700 active:bg-sky-200 rounded-xl" title="เปลี่ยนสถานะ">
+                <i class="fa-solid fa-pen-to-square text-sm"></i>
+              </button>
+            ` : ''}
+            <button onclick="showQueueTicketModal('${b.booking_id}')" class="w-9 h-9 flex items-center justify-center bg-white border border-slate-200 text-brand-600 active:bg-brand-50 rounded-xl" title="ดูบัตรคิว">
+              <i class="fa-solid fa-ticket text-sm"></i>
+            </button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function openDayDetailModal(iso) {
+      const holiday = (appData.settings.holidays || []).find(h => h.date_iso === iso);
+      const dayBookings = (appData.calendarBookings || []).filter(b => b.booking_date_iso === iso);
+
+      let listHtml = '';
+      if (holiday) {
+        listHtml += `<div class="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-sm mb-3 text-left"><i class="fa-solid fa-ban mr-1"></i> วันหยุดทำการ: ${holiday.reason || 'ปิดรับจอง'}</div>`;
+      }
+
+      if (dayBookings.length === 0) {
+        listHtml += `<div class="text-center py-4 text-sm text-slate-500">ไม่มีรายการจองในวันนี้</div>`;
+      } else {
+        listHtml += `<div class="space-y-2 max-h-60 overflow-y-auto text-left">
+          ${dayBookings.map(b => `
+            <div class="p-2.5 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-2 text-xs">
+              <div class="min-w-0">
+                <div class="font-bold text-slate-800">${b.queue_no} • ${b.time_slot}</div>
+                <div class="text-slate-600 truncate">${b.service_name} (${b.customer_name})</div>
+              </div>
+              <div class="shrink-0">${getStatusBadge(b.status)}</div>
+            </div>
+          `).join('')}
+        </div>`;
+      }
+
+      Swal.fire({
+        title: isoToFullThai(iso),
+        html: listHtml,
+        showCancelButton: true,
+        confirmButtonText: '+ จองคิววันนี้',
+        cancelButtonText: 'ปิดหน้าต่าง',
+        showConfirmButton: !holiday
+      }).then(result => {
+        if (result.isConfirmed && !holiday) {
+          switchTab('booking');
+          const input8 = document.getElementById('bkThaiDate8');
+          input8.value = isoToThai8(iso);
+          onThai8Input(input8, 'bkThaiDatePreview', 'bkIsoDate', loadAvailableSlots);
+        }
+      });
+    }
+
+    // ==========================================
+    // 3. BOOKING FORM & SLOTS
+    // ==========================================
+    function prepareBookingForm() {
+      if (currentUser.role === 'user') {
+        document.getElementById('bkCustomerName').value = currentUser.full_name || '';
+        document.getElementById('bkPhone').value = currentUser.phone || '';
+      }
+
+      const activeServices = (appData.services || []).filter(s => s.status === 'active');
+      const select = document.getElementById('bkServiceId');
+      select.innerHTML = activeServices.map(s => `<option value="${s.service_id}">${s.service_name} (${s.duration_min} นาที)</option>`).join('');
+
+      if (!document.getElementById('bkIsoDate').value) {
+        const input8 = document.getElementById('bkThaiDate8');
+        input8.value = isoToThai8(getTodayISO());
+        onThai8Input(input8, 'bkThaiDatePreview', 'bkIsoDate', loadAvailableSlots);
+      } else {
+        loadAvailableSlots();
+      }
+    }
+
+    async function loadAvailableSlots() {
+      const serviceId = document.getElementById('bkServiceId').value;
+      const isoDate = document.getElementById('bkIsoDate').value;
+      const serviceObj = (appData.services || []).find(s => s.service_id === serviceId);
+      document.getElementById('bkServiceDesc').textContent = serviceObj ? `รายละเอียด: ${serviceObj.description}` : '';
+
+      const container = document.getElementById('slotsContainer');
+      document.getElementById('bkSelectedSlot').value = '';
+
+      if (!serviceId || !isoDate) return;
+
+      container.innerHTML = `<div class="col-span-full text-center py-4 text-sm text-brand-600"><i class="fa-solid fa-spinner fa-spin mr-1"></i> กำลังตรวจสอบช่วงเวลาว่าง...</div>`;
+      const res = await callApi('checkSlotAvailability', { service_id: serviceId, booking_date_iso: isoDate }, false);
+
+      if (res.is_holiday) {
+        container.innerHTML = `<div class="col-span-full p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm text-center font-medium"><i class="fa-solid fa-calendar-xmark mr-1"></i> วันที่เลือกเป็นวันหยุด (${res.holiday_reason}) กรุณาเลือกวันอื่น</div>`;
+        return;
+      }
+
+      if (!res.slots || res.slots.length === 0) {
+        container.innerHTML = `<div class="col-span-full p-4 rounded-xl bg-slate-50 text-slate-500 text-sm text-center">ไม่พบช่วงเวลาเปิดให้บริการ</div>`;
+        return;
+      }
+
+      container.innerHTML = res.slots.map(s => `
+        <button type="button" ${!s.available ? 'disabled' : ''} onclick="selectTimeSlot(this, '${s.time_slot}')"
+          class="slot-btn p-3 rounded-xl border text-left transition ${
+            s.available
+              ? 'border-slate-300 bg-white active:bg-brand-50 hover:border-brand-500 cursor-pointer'
+              : 'border-slate-200 bg-slate-100 opacity-60 cursor-not-allowed'
+          }">
+          <div class="font-bold text-xs sm:text-sm text-slate-800">${s.time_slot}</div>
+          <div class="text-xs mt-1 ${s.available ? 'text-emerald-600 font-medium' : 'text-rose-600 font-semibold'}">
+            ${s.available ? `ว่าง ${s.remaining}/${s.max} คิว` : 'เต็มแล้ว'}
+          </div>
+        </button>
+      `).join('');
+    }
+
+    function selectTimeSlot(btn, slotText) {
+      document.querySelectorAll('.slot-btn').forEach(b => {
+        b.classList.remove('ring-2', 'ring-brand-600', 'bg-brand-50', 'border-brand-600');
+      });
+      btn.classList.add('ring-2', 'ring-brand-600', 'bg-brand-50', 'border-brand-600');
+      document.getElementById('bkSelectedSlot').value = slotText;
+    }
+
+    async function handleBookingSubmit(e) {
+      e.preventDefault();
+      const isoDate = document.getElementById('bkIsoDate').value;
+      const timeSlot = document.getElementById('bkSelectedSlot').value;
+
+      if (!isoDate) {
+        Swal.fire('วันที่ไม่ถูกต้อง', 'กรุณากรอกวันที่ พ.ศ. 8 หลักให้ถูกต้อง', 'warning');
+        return;
+      }
+      if (!timeSlot) {
+        Swal.fire('ยังไม่ได้เลือกเวลา', 'กรุณาแตะเลือกช่วงเวลาเข้ารับบริการ', 'warning');
+        return;
+      }
+
+      const payload = {
+        user_id: currentUser.user_id,
+        customer_name: document.getElementById('bkCustomerName').value.trim(),
+        phone: document.getElementById('bkPhone').value.trim(),
+        service_id: document.getElementById('bkServiceId').value,
+        booking_date_iso: isoDate,
+        booking_date_th: isoToShortThai(isoDate),
+        time_slot: timeSlot,
+        note: document.getElementById('bkNote').value.trim()
+      };
+
+      const res = await callApi('createBooking', payload);
+      if (res.status === 'success') {
+        document.getElementById('bkNote').value = '';
+        await refreshAllData();
+        Swal.fire({
+          icon: 'success',
+          title: 'จองคิวสำเร็จ!',
+          html: `
+            <div class="bg-sky-50 border border-sky-200 rounded-2xl p-4 mt-2">
+              <div class="text-xs text-slate-500">หมายเลขคิวของคุณคือ</div>
+              <div class="text-3xl font-extrabold text-brand-700 my-1">${res.booking.queue_no}</div>
+              <div class="text-sm font-semibold text-slate-800">${res.booking.service_name}</div>
+              <div class="text-xs text-slate-600 mt-1">${res.booking.booking_date_th} เวลา ${res.booking.time_slot}</div>
+            </div>
+          `,
+          confirmButtonText: 'ดูรายการจอง'
+        }).then(() => switchTab('list'));
+      } else {
+        Swal.fire('จองคิวไม่สำเร็จ', res.message, 'error');
+        loadAvailableSlots();
+      }
+    }
+
+    // ==========================================
+    // 4. BOOKINGS TABLE & MOBILE CARDS
+    // ==========================================
+    function getStatusBadge(status) {
+      const map = {
+        'รออนุมัติ': 'bg-amber-100 text-amber-800 border-amber-200',
+        'ยืนยันแล้ว': 'bg-sky-100 text-sky-800 border-sky-200',
+        'กำลังรับบริการ': 'bg-indigo-100 text-indigo-800 border-indigo-200',
+        'เสร็จสิ้น': 'bg-emerald-100 text-emerald-800 border-emerald-200',
+        'ยกเลิก': 'bg-rose-100 text-rose-800 border-rose-200'
+      };
+      const cls = map[status] || 'bg-slate-100 text-slate-700';
+      return `<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${cls}">${status}</span>`;
+    }
+
+    function renderBookingsTable() {
+      const isAdmin = currentUser.role === 'admin';
+      document.getElementById('listSectionTitle').textContent = isAdmin ? 'จัดการรายการจองคิวทั้งหมด' : 'ประวัติและสถานะการจองของฉัน';
+      if (isAdmin) document.getElementById('exportCsvBtn').classList.remove('hidden');
+
+      const q = (document.getElementById('filterSearch').value || '').toLowerCase();
+      const st = document.getElementById('filterStatus').value;
+
+      const filtered = (appData.bookings || []).filter(b => {
+        const matchStatus = st === 'ALL' || b.status === st;
+        const matchQuery = !q ||
+          b.queue_no.toLowerCase().includes(q) ||
+          b.customer_name.toLowerCase().includes(q) ||
+          b.service_name.toLowerCase().includes(q) ||
+          b.booking_date_th.toLowerCase().includes(q);
+        return matchStatus && matchQuery;
+      });
+
+      const mobileContainer = document.getElementById('bookingsMobileCards');
+      const tbody = document.getElementById('bookingsTableBody');
+
+      if (filtered.length === 0) {
+        mobileContainer.innerHTML = `<div class="text-center py-8 text-sm text-slate-400">ไม่พบรายการจองที่ตรงกับเงื่อนไข</div>`;
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center py-8 text-slate-400">ไม่พบรายการจองที่ตรงกับเงื่อนไข</td></tr>`;
+        return;
+      }
+
+      // Mobile Cards
+      mobileContainer.innerHTML = filtered.map(b => `
+        <div class="p-3.5 rounded-2xl border border-slate-200 bg-white shadow-sm space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-extrabold text-brand-700 text-base">${b.queue_no}</span>
+            ${getStatusBadge(b.status)}
+          </div>
+          <div class="text-sm font-bold text-slate-800">${b.service_name}</div>
+          <div class="grid grid-cols-2 gap-1.5 text-xs text-slate-600 bg-slate-50 p-2.5 rounded-xl">
+            <div><i class="fa-regular fa-calendar text-brand-600 mr-1"></i> ${b.booking_date_th}</div>
+            <div><i class="fa-regular fa-clock text-brand-600 mr-1"></i> ${b.time_slot}</div>
+            <div class="col-span-2 truncate"><i class="fa-regular fa-user text-slate-400 mr-1"></i> ${b.customer_name} • <a href="tel:${b.phone}" class="text-brand-600 underline">${b.phone}</a></div>
+            ${b.admin_remark ? `<div class="col-span-2 text-brand-700 font-medium">แจ้งเตือน: ${b.admin_remark}</div>` : ''}
+          </div>
+          <div class="flex items-center gap-2 pt-1">
+            <button onclick="showQueueTicketModal('${b.booking_id}')" class="flex-1 py-2 bg-slate-100 active:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold">
+              <i class="fa-solid fa-ticket mr-1"></i> บัตรคิว
+            </button>
+            ${isAdmin ? `
+              <button onclick="openAdminUpdateBookingModal('${b.booking_id}')" class="flex-1 py-2 bg-sky-50 active:bg-sky-100 text-sky-700 rounded-xl text-xs font-semibold">
+                <i class="fa-solid fa-pen-to-square mr-1"></i> สถานะ
+              </button>
+              <button onclick="confirmDeleteBooking('${b.booking_id}')" class="px-3 py-2 bg-rose-50 active:bg-rose-100 text-rose-700 rounded-xl text-xs font-semibold">
+                <i class="fa-solid fa-trash"></i>
+              </button>
+            ` : (b.status === 'รออนุมัติ' ? `
+              <button onclick="userCancelBooking('${b.booking_id}')" class="flex-1 py-2 bg-rose-50 active:bg-rose-100 text-rose-700 rounded-xl text-xs font-semibold">
+                ยกเลิกคิว
+              </button>
+            ` : '')}
+          </div>
+        </div>
+      `).join('');
+
+      // Desktop Table
+      tbody.innerHTML = filtered.map(b => `
+        <tr class="hover:bg-slate-50/80 transition">
+          <td class="py-3 px-3 font-bold text-brand-700 whitespace-nowrap">${b.queue_no}</td>
+          <td class="py-3 px-3 whitespace-nowrap">
+            <div class="font-medium text-slate-800">${b.booking_date_th}</div>
+            <div class="text-xs text-slate-500">${b.time_slot}</div>
+          </td>
+          <td class="py-3 px-3">
+            <div class="font-medium text-slate-800">${b.service_name}</div>
+            <div class="text-xs text-slate-500 truncate max-w-[200px]">หมายเหตุ: ${b.note || '-'}</div>
+          </td>
+          <td class="py-3 px-3 whitespace-nowrap">
+            <div class="font-medium text-slate-800">${b.customer_name}</div>
+            <div class="text-xs text-slate-500">${b.phone}</div>
+          </td>
+          <td class="py-3 px-3 whitespace-nowrap">
+            ${getStatusBadge(b.status)}
+            ${b.admin_remark ? `<div class="text-[11px] text-slate-500 mt-1">แจ้งเตือน: ${b.admin_remark}</div>` : ''}
+          </td>
+          <td class="py-3 px-3 text-right whitespace-nowrap space-x-1">
+            <button onclick="showQueueTicketModal('${b.booking_id}')" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-medium" title="บัตรคิว">
+              <i class="fa-solid fa-ticket"></i>
+            </button>
+            ${isAdmin ? `
+              <button onclick="openAdminUpdateBookingModal('${b.booking_id}')" class="px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 rounded-lg text-xs font-medium" title="เปลี่ยนสถานะ">
+                <i class="fa-solid fa-pen-to-square"></i>
+              </button>
+              <button onclick="confirmDeleteBooking('${b.booking_id}')" class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-medium" title="ลบรายการ">
+                <i class="fa-solid fa-trash"></i>
+              </button>
+            ` : (b.status === 'รออนุมัติ' ? `
+              <button onclick="userCancelBooking('${b.booking_id}')" class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-medium">
+                ยกเลิกคิว
+              </button>
+            ` : '')}
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function showQueueTicketModal(bookingId) {
+      const b = (appData.bookings || []).find(item => item.booking_id === bookingId);
+      if (!b) return;
+      Swal.fire({
+        title: 'บัตรคิวรับบริการดิจิทัล',
+        html: `
+          <div class="border-2 border-dashed border-brand-500 rounded-2xl p-4 sm:p-5 bg-gradient-to-b from-sky-50 to-white text-center space-y-2">
+            <div class="text-xs font-semibold text-slate-500">${appData.settings.org_name}</div>
+            <div class="text-3xl sm:text-4xl font-extrabold text-brand-700 tracking-wider py-2">${b.queue_no}</div>
+            <div>${getStatusBadge(b.status)}</div>
+            <hr class="border-slate-200 my-3" />
+            <div class="text-left text-sm space-y-1.5 text-slate-700">
+              <div><strong>ผู้รับบริการ:</strong> ${b.customer_name}</div>
+              <div><strong>ประเภทบริการ:</strong> ${b.service_name}</div>
+              <div><strong>วันที่นัดหมาย:</strong> ${b.booking_date_th}</div>
+              <div><strong>ช่วงเวลา:</strong> ${b.time_slot}</div>
+              ${b.admin_remark ? `<div class="text-brand-700"><strong>ข้อความจากเจ้าหน้าที่:</strong> ${b.admin_remark}</div>` : ''}
+            </div>
+          </div>
+        `,
+        confirmButtonText: 'ปิดบัตรคิว'
+      });
+    }
+
+    async function userCancelBooking(bookingId) {
+      const confirm = await Swal.fire({
+        title: 'ยืนยันการยกเลิกคิว?',
+        text: 'คุณต้องการยกเลิกรายการจองคิวนี้ใช่หรือไม่',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonText: 'ยืนยันยกเลิก',
+        cancelButtonText: 'ไม่ยกเลิก'
+      });
+      if (!confirm.isConfirmed) return;
+
+      const res = await callApi('updateBookingStatus', {
+        booking_id: bookingId,
+        status: 'ยกเลิก',
+        requester_role: currentUser.role,
+        requester_id: currentUser.user_id
+      });
+      if (res.status === 'success') {
+        await refreshAllData();
+        Swal.fire('ยกเลิกคิวเรียบร้อย', '', 'success');
+      } else {
+        Swal.fire('เกิดข้อผิดพลาด', res.message, 'error');
+      }
+    }
+
+    async function openAdminUpdateBookingModal(bookingId) {
+      const b = (appData.bookings || []).find(item => item.booking_id === bookingId);
+      if (!b) return;
+
+      const { value: formValues } = await Swal.fire({
+        title: `จัดการคิว ${b.queue_no}`,
+        html: `
+          <div class="text-left space-y-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">สถานะการจอง</label>
+              <select id="swStatus" class="w-full px-3 py-2.5 border rounded-xl">
+                ${['รออนุมัติ', 'ยืนยันแล้ว', 'กำลังรับบริการ', 'เสร็จสิ้น', 'ยกเลิก'].map(st =>
+                  `<option value="${st}" ${b.status === st ? 'selected' : ''}>${st}</option>`
+                ).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">หมายเหตุถึงผู้รับบริการ (เช่น ช่องบริการที่ 2)</label>
+              <input id="swRemark" type="text" value="${b.admin_remark || ''}" placeholder="ระบุข้อความเพิ่มเติม..." class="w-full px-3 py-2.5 border rounded-xl" />
+            </div>
+          </div>
+        `,
+        showCancelButton: true,
+        confirmButtonText: 'บันทึก',
+        cancelButtonText: 'ยกเลิก',
+        preConfirm: () => ({
+          status: document.getElementById('swStatus').value,
+          admin_remark: document.getElementById('swRemark').value.trim()
+        })
+      });
+
+      if (formValues) {
+        const res = await callApi('updateBookingStatus', {
+          booking_id: bookingId,
+          status: formValues.status,
+          admin_remark: formValues.admin_remark,
+          requester_role: currentUser.role,
+          requester_id: currentUser.user_id
+        });
+        if (res.status === 'success') {
+          await refreshAllData();
+          Swal.fire('อัปเดตสถานะสำเร็จ', '', 'success');
+        }
+      }
+    }
+
+    async function confirmDeleteBooking(bookingId) {
+      const ok = await Swal.fire({
+        title: 'ลบรายการจองถาวร?',
+        text: 'ข้อมูลจะถูกลบออกจากฐานข้อมูลทันที',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: '#e11d48',
+        confirmButtonText: 'ลบรายการ',
+        cancelButtonText: 'ยกเลิก'
+      });
+      if (!ok.isConfirmed) return;
+
+      const res = await callApi('deleteBooking', { booking_id: bookingId, requester_role: currentUser.role });
+      if (res.status === 'success') {
+        await refreshAllData();
+        Swal.fire('ลบรายการเรียบร้อย', '', 'success');
+      }
+    }
+
+    function exportBookingsCSV() {
+      const rows = appData.bookings || [];
+      const headers = ['เลขคิว', 'วันที่ (พ.ศ.)', 'ช่วงเวลา', 'ประเภทบริการ', 'ชื่อผู้รับบริการ', 'เบอร์โทร', 'สถานะ', 'หมายเหตุ'];
+      const csvLines = [
+        '\uFEFF' + headers.join(','),
+        ...rows.map(r => [
+          r.queue_no, r.booking_date_th, r.time_slot, r.service_name,
+          r.customer_name, `"${r.phone}"`, r.status, `"${(r.note || '').replace(/"/g, '""')}"`
+        ].join(','))
+      ];
+      const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `รายงานการจองคิว_${isoToThai8(getTodayISO())}.csv`;
+      a.click();
+    }
+
+    // ==========================================
+    // 5. ADMIN: CUSTOMERS MANAGEMENT
+    // ==========================================
+    function renderUsersManagement() {
+      const q = (document.getElementById('filterUserSearch')?.value || '').toLowerCase();
+      const users = (appData.users || []).filter(u =>
+        u.role === 'user' && (!q || u.full_name.toLowerCase().includes(q) || u.phone.includes(q))
+      );
+
+      const mobileContainer = document.getElementById('usersMobileCards');
+      const tbody = document.getElementById('usersTableBody');
+
+      if (users.length === 0) {
+        mobileContainer.innerHTML = `<div class="text-center py-6 text-sm text-slate-400">ไม่พบข้อมูลผู้รับบริการ</div>`;
+        tbody.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-slate-400">ไม่พบข้อมูลผู้รับบริการ</td></tr>`;
+        return;
+      }
+
+      mobileContainer.innerHTML = users.map(u => `
+        <div class="p-3.5 rounded-2xl border border-slate-200 bg-white shadow-sm flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="font-bold text-slate-800 text-sm truncate">${u.full_name}</div>
+            <div class="text-xs text-brand-700 font-mono mt-0.5"><i class="fa-solid fa-phone mr-1"></i>${u.phone}</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">ลงทะเบียน: ${u.created_at || '-'}</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="openUserModal('${u.user_id}')" class="w-9 h-9 flex items-center justify-center bg-sky-50 active:bg-sky-100 text-sky-700 rounded-xl">
+              <i class="fa-solid fa-pen text-xs"></i>
+            </button>
+            <button onclick="deleteCustomerUser('${u.user_id}', '${u.full_name}')" class="w-9 h-9 flex items-center justify-center bg-rose-50 active:bg-rose-100 text-rose-700 rounded-xl">
+              <i class="fa-solid fa-trash text-xs"></i>
+            </button>
+          </div>
+        </div>
+      `).join('');
+
+      tbody.innerHTML = users.map(u => `
+        <tr class="hover:bg-slate-50/80 transition">
+          <td class="py-3 px-3 font-mono text-xs text-slate-500">${u.user_id}</td>
+          <td class="py-3 px-3 font-semibold text-slate-800">${u.full_name}</td>
+          <td class="py-3 px-3 font-mono text-brand-700">${u.phone}</td>
+          <td class="py-3 px-3 text-xs text-slate-500">${u.created_at || '-'}</td>
+          <td class="py-3 px-3 text-right space-x-1">
+            <button onclick="openUserModal('${u.user_id}')" class="px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 rounded-lg text-xs font-medium">
+              <i class="fa-solid fa-pen mr-1"></i> แก้ไข
+            </button>
+            <button onclick="deleteCustomerUser('${u.user_id}', '${u.full_name}')" class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-medium">
+              <i class="fa-solid fa-trash mr-1"></i> ลบ
+            </button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function openUserModal(userId = '') {
+      const existing = (appData.users || []).find(u => u.user_id === userId) || {};
+      const { value: form } = await Swal.fire({
+        title: userId ? 'แก้ไขข้อมูลผู้รับบริการ' : 'เพิ่มผู้รับบริการใหม่',
+        html: `
+          <div class="text-left space-y-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">ชื่อ-นามสกุล *</label>
+              <input id="usrFullName" type="text" value="${existing.full_name || ''}" placeholder="เช่น นายสมชาย ใจดี" class="w-full px-3 py-2.5 border rounded-xl" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">เบอร์โทรศัพท์ (10 หลัก) *</label>
+              <input id="usrPhone" type="tel" maxlength="10" inputmode="numeric" value="${existing.phone || ''}" oninput="this.value=this.value.replace(/\\D/g,'').slice(0,10)" placeholder="เช่น 0812345678" class="w-full px-3 py-2.5 border rounded-xl font-mono" />
+            </div>
+          </div>
+        `,
+        showCancelButton: true,
+        confirmButtonText: 'บันทึกข้อมูล',
+        cancelButtonText: 'ยกเลิก',
+        preConfirm: () => {
+          const full_name = document.getElementById('usrFullName').value.trim();
+          const phone = document.getElementById('usrPhone').value.trim();
+          if (!full_name || phone.length < 9) {
+            Swal.showValidationMessage('กรุณากรอกชื่อ-นามสกุล และเบอร์โทรศัพท์ 9-10 หลักให้ครบถ้วน');
+            return false;
+          }
+          return { user_id: userId, full_name, phone, requester_role: currentUser.role };
+        }
+      });
+
+      if (form) {
+        const res = await callApi('saveUser', form);
+        if (res.status === 'success') {
+          await refreshAllData();
+          Swal.fire('บันทึกเรียบร้อย', res.message || '', 'success');
+        } else {
+          Swal.fire('ไม่สามารถบันทึกได้', res.message, 'error');
+        }
+      }
+    }
+
+    async function deleteCustomerUser(userId, fullName) {
+      const ok = await Swal.fire({
+        title: 'ลบผู้รับบริการ?',
+        text: `ยืนยันการลบข้อมูลของ "${fullName}" ออกจากระบบ`,
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: '#e11d48',
+        confirmButtonText: 'ลบผู้รับบริการ',
+        cancelButtonText: 'ยกเลิก'
+      });
+      if (!ok.isConfirmed) return;
+
+      const res = await callApi('deleteUser', { user_id: userId, requester_role: currentUser.role });
+      if (res.status === 'success') {
+        await refreshAllData();
+        Swal.fire('ลบเรียบร้อย', '', 'success');
+      }
+    }
+
+    // ==========================================
+    // 6. ADMIN: SERVICES, LINE OA & HOLIDAYS
+    // ==========================================
+    let tempHolidays = [];
+
+    function renderAdminPanel() {
+      const services = appData.services || [];
+      const grid = document.getElementById('adminServicesGrid');
+      grid.innerHTML = services.map(s => `
+        <div class="p-4 rounded-2xl border border-slate-200 bg-white flex flex-col justify-between shadow-sm">
+          <div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-2 py-0.5 rounded-full text-xs font-semibold ${s.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}">
+                ${s.status === 'active' ? 'เปิดให้บริการ' : 'ปิดชั่วคราว'}
+              </span>
+              <span class="text-xs text-slate-500">รับสูงสุด ${s.max_per_slot} คิว/รอบ</span>
+            </div>
+            <h4 class="font-bold text-slate-800 mt-2">${s.service_name}</h4>
+            <p class="text-xs text-slate-500 mt-1">${s.description}</p>
+          </div>
+          <div class="flex items-center justify-end gap-2 mt-4 pt-3 border-t border-slate-100">
+            <button onclick="openServiceModal('${s.service_id}')" class="px-3 py-1.5 bg-sky-50 active:bg-sky-100 text-sky-700 rounded-lg text-xs font-semibold">
+              <i class="fa-solid fa-pen mr-1"></i> แก้ไข
+            </button>
+            <button onclick="deleteServiceItem('${s.service_id}')" class="px-3 py-1.5 bg-rose-50 active:bg-rose-100 text-rose-700 rounded-lg text-xs font-semibold">
+              <i class="fa-solid fa-trash mr-1"></i> ลบ
+            </button>
+          </div>
+        </div>
+      `).join('');
+
+      document.getElementById('setOrgName').value = appData.settings.org_name || '';
+      document.getElementById('setTimeSlots').value = (appData.settings.time_slots || []).join('\n');
+      document.getElementById('setLineToken').value = appData.settings.line_channel_token || '';
+      document.getElementById('setLineGroupId').value = appData.settings.line_group_id || '';
+      document.getElementById('setTgToken').value = appData.settings.telegram_bot_token || '';
+      document.getElementById('setTgChatId').value = appData.settings.telegram_chat_id || '';
+      tempHolidays = [...(appData.settings.holidays || [])];
+      renderHolidaysList();
+    }
+
+    async function testLineNotify() {
+      const token = document.getElementById('setLineToken').value.trim();
+      const groupId = document.getElementById('setLineGroupId').value.trim();
+      const orgName = document.getElementById('setOrgName').value.trim() || 'ศูนย์บริการประชาชนออนไลน์';
+
+      if (!token || !groupId) {
+        Swal.fire('ข้อมูลไม่ครบถ้วน', 'กรุณากรอก LINE Channel Access Token และ LINE Group ID ก่อนทดสอบ', 'warning');
+        return;
+      }
+
+      if (isDemoMode()) {
+        Swal.fire({
+          icon: 'info',
+          title: 'ตัวอย่างการ์ดแจ้งเตือน LINE OA',
+          html: `
+            <div class="text-left border border-slate-200 rounded-2xl overflow-hidden shadow-sm max-w-xs mx-auto">
+              <div class="bg-brand-600 text-white p-3">
+                <div class="font-bold text-sm">🔔 มีรายการจองคิวใหม่</div>
+                <div class="text-[11px] text-sky-100">${orgName}</div>
+              </div>
+              <div class="p-3.5 bg-white space-y-2 text-xs">
+                <div class="bg-sky-50 rounded-xl p-2 text-center">
+                  <div class="text-[10px] text-slate-500">หมายเลขคิว</div>
+                  <div class="text-lg font-extrabold text-brand-700">Q691206-TEST</div>
+                </div>
+                <div><span class="text-slate-400">ผู้จอง:</span> <strong>ทดสอบระบบแจ้งเตือน (0812345678)</strong></div>
+                <div><span class="text-slate-400">วันที่:</span> <strong class="text-brand-600">${isoToShortThai(getTodayISO())}</strong></div>
+                <div><span class="text-slate-400">เวลา:</span> <strong class="text-emerald-600">09:30 - 10:30</strong></div>
+              </div>
+            </div>
+            <p class="text-xs text-slate-500 mt-3">เมื่อนำ URL จาก Google Apps Script มาใส่ใน GAS_API_URL แล้ว ปุ่มนี้จะส่งการ์ดนี้เข้ากลุ่ม LINE ทันทีครับ</p>
+          `
+        });
+        return;
+      }
+
+      const res = await callApi('testLineNotify', {
+        line_channel_token: token,
+        line_group_id: groupId,
+        org_name: orgName,
+        requester_role: currentUser.role
+      });
+
+      if (res.status === 'success') {
+        Swal.fire('สำเร็จ!', res.message, 'success');
+      } else {
+        Swal.fire('ส่งไม่สำเร็จ', res.message, 'error');
+      }
+    }
+
+    async function openServiceModal(serviceId = '') {
+      const existing = (appData.services || []).find(s => s.service_id === serviceId) || {};
+      const { value: form } = await Swal.fire({
+        title: serviceId ? 'แก้ไขงานบริการ' : 'เพิ่มงานบริการใหม่',
+        html: `
+          <div class="text-left space-y-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">ชื่องานบริการ *</label>
+              <input id="srvName" type="text" value="${existing.service_name || ''}" class="w-full px-3 py-2.5 border rounded-xl" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">คำอธิบาย</label>
+              <input id="srvDesc" type="text" value="${existing.description || ''}" class="w-full px-3 py-2.5 border rounded-xl" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">ระยะเวลา (นาที)</label>
+                <input id="srvDur" type="number" value="${existing.duration_min || 30}" class="w-full px-3 py-2.5 border rounded-xl" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">รับสูงสุดต่อรอบ (คิว)</label>
+                <input id="srvMax" type="number" value="${existing.max_per_slot || 2}" class="w-full px-3 py-2.5 border rounded-xl" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">สถานะ</label>
+              <select id="srvStatus" class="w-full px-3 py-2.5 border rounded-xl">
+                <option value="active" ${existing.status !== 'inactive' ? 'selected' : ''}>เปิดให้บริการ</option>
+                <option value="inactive" ${existing.status === 'inactive' ? 'selected' : ''}>ปิดชั่วคราว</option>
+              </select>
+            </div>
+          </div>
+        `,
+        showCancelButton: true,
+        confirmButtonText: 'บันทึกงานบริการ',
+        cancelButtonText: 'ยกเลิก',
+        preConfirm: () => {
+          const name = document.getElementById('srvName').value.trim();
+          if (!name) { Swal.showValidationMessage('กรุณากรอกชื่องานบริการ'); return false; }
+          return {
+            service_id: serviceId,
+            service_name: name,
+            description: document.getElementById('srvDesc').value.trim(),
+            duration_min: document.getElementById('srvDur').value,
+            max_per_slot: document.getElementById('srvMax').value,
+            status: document.getElementById('srvStatus').value,
+            requester_role: currentUser.role
+          };
+        }
+      });
+
+      if (form) {
+        const res = await callApi('saveService', form);
+        if (res.status === 'success') {
+          await refreshAllData();
+          Swal.fire('บันทึกเรียบร้อย', res.message || '', 'success');
+        }
+      }
+    }
+
+    async function deleteServiceItem(serviceId) {
+      const ok = await Swal.fire({
+        title: 'ยืนยันการลบงานบริการ?',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: '#e11d48',
+        confirmButtonText: 'ลบงานบริการ',
+        cancelButtonText: 'ยกเลิก'
+      });
+      if (!ok.isConfirmed) return;
+
+      const res = await callApi('deleteService', { service_id: serviceId, requester_role: currentUser.role });
+      if (res.status === 'success') {
+        await refreshAllData();
+        Swal.fire('ลบเรียบร้อย', '', 'success');
+      }
+    }
+
+    // ฐานข้อมูลวันหยุดราชการไทยประจำปี (พ.ศ. 2569 - 2573)
+    function getThaiPublicHolidaysByBE(beYear) {
+      const ceYear = beYear - 543;
+      const lunarMap = {
+        2569: [
+          { md: '03-03', reason: 'วันมาฆบูชา' },
+          { md: '05-31', reason: 'วันวิสาขบูชา' },
+          { md: '06-01', reason: 'วันหยุดชดเชยวันวิสาขบูชา' },
+          { md: '07-29', reason: 'วันอาสาฬหบูชา' },
+          { md: '07-30', reason: 'วันเข้าพรรษา' }
+        ],
+        2570: [
+          { md: '02-21', reason: 'วันมาฆบูชา' },
+          { md: '02-22', reason: 'วันหยุดชดเชยวันมาฆบูชา' },
+          { md: '05-20', reason: 'วันวิสาขบูชา' },
+          { md: '07-18', reason: 'วันอาสาฬหบูชา' },
+          { md: '07-19', reason: 'วันเข้าพรรษา' }
+        ],
+        2571: [
+          { md: '02-10', reason: 'วันมาฆบูชา' },
+          { md: '05-08', reason: 'วันวิสาขบูชา' },
+          { md: '07-06', reason: 'วันอาสาฬหบูชา' },
+          { md: '07-07', reason: 'วันเข้าพรรษา' }
+        ],
+        2572: [
+          { md: '02-28', reason: 'วันมาฆบูชา' },
+          { md: '05-27', reason: 'วันวิสาขบูชา' },
+          { md: '07-25', reason: 'วันอาสาฬหบูชา' },
+          { md: '07-26', reason: 'วันเข้าพรรษา' }
+        ],
+        2573: [
+          { md: '02-17', reason: 'วันมาฆบูชา' },
+          { md: '05-16', reason: 'วันวิสาขบูชา' },
+          { md: '07-14', reason: 'วันอาสาฬหบูชา' },
+          { md: '07-15', reason: 'วันเข้าพรรษา' }
+        ]
+      };
+
+      const fixedList = [
+        { md: '01-01', reason: 'วันขึ้นปีใหม่' },
+        { md: '04-06', reason: 'วันพระบาทสมเด็จพระพุทธยอดฟ้าจุฬาโลกมหาราช และวันที่ระลึกมหาจักรีบรมราชวงศ์' },
+        { md: '04-13', reason: 'วันสงกรานต์' },
+        { md: '04-14', reason: 'วันสงกรานต์' },
+        { md: '04-15', reason: 'วันสงกรานต์' },
+        { md: '05-01', reason: 'วันแรงงานแห่งชาติ' },
+        { md: '05-04', reason: 'วันฉัตรมงคล' },
+        { md: '06-03', reason: 'วันเฉลิมพระชนมพรรษาสมเด็จพระนางเจ้าฯ พระบรมราชินี' },
+        { md: '07-28', reason: 'วันเฉลิมพระชนมพรรษาพระบาทสมเด็จพระเจ้าอยู่หัว' },
+        { md: '08-12', reason: 'วันเฉลิมพระชนมพรรษาสมเด็จพระบรมราชชนนีพันปีหลวง และวันแม่แห่งชาติ' },
+        { md: '10-13', reason: 'วันนวมินทรมหาราช' },
+        { md: '10-23', reason: 'วันปิยมหาราช' },
+        { md: '12-05', reason: 'วันคล้ายวันพระบรมราชสมภพ ร.9 / วันชาติ / วันพ่อแห่งชาติ' },
+        { md: '12-10', reason: 'วันรัฐธรรมนูญ' },
+        { md: '12-31', reason: 'วันสิ้นปี' }
+      ];
+
+      const combined = [...fixedList, ...(lunarMap[beYear] || [])];
+      return combined.map(item => {
+        const iso = `${ceYear}-${item.md}`;
+        return { date_iso: iso, date_th: isoToShortThai(iso), reason: item.reason };
+      });
+    }
+
+    function autoAddThaiPublicHolidays() {
+      const beYear = parseInt(document.getElementById('autoHolidayBeYear').value, 10);
+      const list = getThaiPublicHolidaysByBE(beYear);
+      let added = 0;
+      list.forEach(h => {
+        if (!tempHolidays.some(existing => existing.date_iso === h.date_iso)) {
+          tempHolidays.push(h);
+          added++;
+        }
+      });
+      tempHolidays.sort((a, b) => a.date_iso.localeCompare(b.date_iso));
+      renderHolidaysList();
+      Swal.fire({
+        icon: 'success',
+        title: `เพิ่มวันหยุดราชการ พ.ศ. ${beYear} แล้ว`,
+        text: `เพิ่มใหม่ ${added} วัน (อย่าลืมกดปุ่ม "บันทึกการตั้งค่าทั้งหมด" ด้านล่าง)`,
+        timer: 2200,
+        showConfirmButton: false
+      });
+    }
+
+    function autoAddMonthWeekends() {
+      const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+      let added = 0;
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dt = new Date(calYear, calMonth, d);
+        const dayOfWeek = dt.getDay();
+        if (dayOfWeek === 0 || dayOfWeek === 6) {
+          const iso = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+          if (!tempHolidays.some(h => h.date_iso === iso)) {
+            tempHolidays.push({
+              date_iso: iso,
+              date_th: isoToShortThai(iso),
+              reason: dayOfWeek === 0 ? 'วันหยุดประจำสัปดาห์ (อาทิตย์)' : 'วันหยุดประจำสัปดาห์ (เสาร์)'
+            });
+            added++;
+          }
+        }
+      }
+      tempHolidays.sort((a, b) => a.date_iso.localeCompare(b.date_iso));
+      renderHolidaysList();
+      Swal.fire('เพิ่มวันเสาร์-อาทิตย์แล้ว', `เพิ่มวันหยุดสุดสัปดาห์ของเดือน ${THAI_MONTHS_FULL[calMonth]} จำนวน ${added} วัน`, 'success');
+    }
+
+    function clearAllHolidays() {
+      tempHolidays = [];
+      renderHolidaysList();
+    }
+
+    function addHolidayItem() {
+      const iso = document.getElementById('holidayIso').value;
+      const reason = document.getElementById('holidayReason').value.trim() || 'วันหยุดทำการ';
+      if (!iso) {
+        Swal.fire('กรุณากรอกวันที่ พ.ศ. 8 หลักให้ถูกต้อง', '', 'warning');
+        return;
+      }
+      if (!tempHolidays.some(h => h.date_iso === iso)) {
+        tempHolidays.push({ date_iso: iso, date_th: isoToShortThai(iso), reason });
+        tempHolidays.sort((a, b) => a.date_iso.localeCompare(b.date_iso));
+      }
+      document.getElementById('holidayDate8').value = '';
+      document.getElementById('holidayIso').value = '';
+      document.getElementById('holidayReason').value = '';
+      document.getElementById('holidayPreview').textContent = '';
+      renderHolidaysList();
+    }
+
+    function removeHolidayItem(idx) {
+      tempHolidays.splice(idx, 1);
+      renderHolidaysList();
+    }
+
+    function renderHolidaysList() {
+      const container = document.getElementById('holidayListContainer');
+      const countBadge = document.getElementById('holidayCountBadge');
+      if (countBadge) countBadge.textContent = `${tempHolidays.length} วัน`;
+
+      if (tempHolidays.length === 0) {
+        container.innerHTML = `<div class="text-xs text-slate-400 text-center py-3">ยังไม่มีวันหยุดที่กำหนดไว้</div>`;
+        return;
+      }
+      container.innerHTML = tempHolidays.map((h, idx) => `
+        <div class="flex items-center justify-between gap-2 bg-rose-50 px-3 py-1.5 rounded-lg text-xs text-rose-800">
+          <span class="truncate"><strong>${h.date_th}</strong> — ${h.reason}</span>
+          <button type="button" onclick="removeHolidayItem(${idx})" class="text-rose-600 hover:text-rose-900 font-bold shrink-0">ลบ</button>
+        </div>
+      `).join('');
+    }
+
+    async function saveSystemSettings() {
+      const slots = document.getElementById('setTimeSlots').value
+        .split('\n')
+        .map(s => s.trim())
+        .filter(Boolean);
+
+      const payload = {
+        org_name: document.getElementById('setOrgName').value.trim(),
+        time_slots: slots,
+        holidays: tempHolidays,
+        line_channel_token: document.getElementById('setLineToken').value.trim(),
+        line_group_id: document.getElementById('setLineGroupId').value.trim(),
+        telegram_bot_token: document.getElementById('setTgToken').value.trim(),
+        telegram_chat_id: document.getElementById('setTgChatId').value.trim(),
+        requester_role: currentUser.role
+      };
+
+      const res = await callApi('saveSettings', payload);
+      if (res.status === 'success') {
+        await refreshAllData();
+        Swal.fire('บันทึกการตั้งค่าเรียบร้อย', '', 'success');
+      }
+    }
+  </script>
+</body>
+</html>
